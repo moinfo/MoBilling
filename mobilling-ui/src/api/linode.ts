@@ -117,7 +117,7 @@ export const RECORD_TTLS = [0, 300, 3600, 7200, 14400, 28800, 57600, 86400, 1728
 /** Values Linode accepts for SOA ttl/refresh/retry/expire (0 = Default). */
 export const SOA_TTLS = [0, 300, 3600, 7200, 14400, 28800, 57600, 86400, 172800, 345600, 604800, 1209600, 2419200];
 export const RECORD_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'SRV', 'CAA'];
-export const LINODE_NAMESERVERS = ['ns1.linode.com', 'ns2.linode.com', 'ns3.linode.com', 'ns4.linode.com', 'ns5.linode.com'];
+export const LINODE_NAMESERVERS = ['ns1.moinfotech.co.tz', 'ns2.moinfotech.co.tz', 'ns3.moinfotech.co.tz', 'ns4.moinfotech.co.tz', 'ns5.moinfotech.co.tz'];
 
 export const getLinodeAccounts = () => api.get<{ data: LinodeAccount[] }>('/linode/accounts');
 export const createLinodeAccount = (d: { label: string; token: string; soa_email?: string }) =>

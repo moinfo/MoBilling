@@ -88,7 +88,7 @@ export default function NameComNameservers({ queryKey, fetcher, saver, canEdit, 
       ) : (
         <Stack gap="xs">
           <Group gap="xs">
-            <Button size="compact-xs" variant="light" onClick={() => setValues([...NAMECOM_LINODE_NAMESERVERS])}>Use Linode nameservers</Button>
+            <Button size="compact-xs" variant="light" onClick={() => setValues([...NAMECOM_LINODE_NAMESERVERS])}>Use our DNS</Button>
             {original.length >= 2 && (
               <Button size="compact-xs" variant="light" color="gray" onClick={() => setValues([...original])}>Use default (original)</Button>
             )}

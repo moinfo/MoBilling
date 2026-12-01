@@ -23,7 +23,7 @@ export interface NameComDomainRow {
   fred_managed: boolean;
 }
 
-export const NAMECOM_LINODE_NAMESERVERS = ['ns1.linode.com', 'ns2.linode.com', 'ns3.linode.com', 'ns4.linode.com', 'ns5.linode.com'];
+export const NAMECOM_LINODE_NAMESERVERS = ['ns1.moinfotech.co.tz', 'ns2.moinfotech.co.tz', 'ns3.moinfotech.co.tz', 'ns4.moinfotech.co.tz', 'ns5.moinfotech.co.tz'];
 
 export const getNameComAccount = () => api.get<{ data: NameComAccount | null }>('/namecom/account');
 export const saveNameComAccount = (b: { username: string; token?: string; is_sandbox: boolean }) =>

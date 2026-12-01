@@ -45,7 +45,8 @@ class LinodeDomainRequestNotification extends Notification
         $d = $this->request->domain;
         return match ($this->event) {
             'requested' => "{$this->request->client?->name} asked to add {$d} to server {$this->serverName}.",
-            'approved' => "Your domain {$d} was added to your server {$this->serverName}. Set the nameservers at your registrar to ns1.linode.com - ns5.linode.com so it takes effect.",
+            'approved' => "Your domain {$d} was added to your server {$this->serverName}. Set the nameservers at your registrar to "
+                . implode(', ', \App\Services\Linode\LinodeService::BRANDED_NAMESERVERS) . ' so it takes effect.',
             default => "Your request to add {$d} to server {$this->serverName} was declined." . ($this->request->note ? " Reason: {$this->request->note}" : ''),
         };
     }

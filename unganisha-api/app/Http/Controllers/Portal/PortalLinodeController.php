@@ -226,8 +226,8 @@ class PortalLinodeController extends Controller
         $this->audit($request, $srv, 'portal.domain_add', ['domain' => $domain, 'request_id' => $row->id, 'records_created' => $out['records_created'] ?? null, 'point_to_server' => $point, 'ttl' => $ttl]);
 
         return response()->json([
-            'message' => "$domain was added to your server. Now set the Linode nameservers at your domain registrar.",
-            'data' => ['id' => $row->id, 'domain' => $domain, 'status' => 'approved', 'records_created' => $out['records_created'] ?? 0, 'pointed' => $point, 'nameservers' => LinodeService::NAMESERVERS],
+            'message' => "$domain was added to your server. Now set these nameservers at your domain registrar.",
+            'data' => ['id' => $row->id, 'domain' => $domain, 'status' => 'approved', 'records_created' => $out['records_created'] ?? 0, 'pointed' => $point, 'nameservers' => LinodeService::BRANDED_NAMESERVERS],
         ], 201);
     }
 
@@ -281,7 +281,7 @@ class PortalLinodeController extends Controller
         } catch (\Throwable $e) {
             return response()->json(['message' => self::DNS_GENERIC_ERROR], 422);
         }
-        return response()->json(['data' => $rows, 'meta' => ['nameservers' => LinodeService::NAMESERVERS, 'max_records' => self::MAX_RECORDS_PER_DOMAIN]]);
+        return response()->json(['data' => $rows, 'meta' => ['nameservers' => LinodeService::BRANDED_NAMESERVERS, 'max_records' => self::MAX_RECORDS_PER_DOMAIN]]);
     }
 
     private function soaFacts(array $d, LinodeResource $dom): array

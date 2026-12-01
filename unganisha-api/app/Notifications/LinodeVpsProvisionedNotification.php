@@ -93,6 +93,13 @@ class LinodeVpsProvisionedNotification extends Notification
             ->line('_Please change this password after your first login — this is the only time it is sent._')
             ->line("SSH: ssh root@{$this->ip()}")
             ->line('---')
+            ->line('**Linking a domain to this server**')
+            ->line("This VPS does not come with any domain or DNS pre-configured. To point your own domain at it, go to your server's page in the client portal and use \"Request Domain\" — this automatically creates the DNS records for you.")
+            ->line("If your domain isn't already using our DNS, you'll also need to update its nameservers to: "
+                . implode(', ', \App\Services\Linode\LinodeService::BRANDED_NAMESERVERS)
+                . ' (or contact us and we\'ll do this for you if the domain is registered with us).')
+            ->action('Go to your server', $this->tenantPortalUrl($tenant, "/portal/linode/{$this->resource->id}"))
+            ->line('---')
             ->line('Thank you for choosing us.');
 
         return $this->applyBranding($mail, $tenant);

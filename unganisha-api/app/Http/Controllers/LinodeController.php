@@ -523,9 +523,9 @@ class LinodeController extends Controller
             }
         } catch (\Throwable $e) {
         }
-        $ok = $found && count(array_diff($found, LinodeService::NAMESERVERS)) === 0;
+        $ok = $found && count(array_diff($found, array_merge(LinodeService::NAMESERVERS, LinodeService::BRANDED_NAMESERVERS))) === 0;
 
-        return response()->json(['data' => ['pointing_to_linode' => (bool) $ok, 'nameservers' => $found, 'expected' => LinodeService::NAMESERVERS]]);
+        return response()->json(['data' => ['pointing_to_linode' => (bool) $ok, 'nameservers' => $found, 'expected' => LinodeService::BRANDED_NAMESERVERS]]);
     }
 
     // ── add domain ──
@@ -571,7 +571,7 @@ class LinodeController extends Controller
         return response()->json([
             'data' => $this->resourceArray($resource->load('account:id,label,last_synced_at')) + [
                 'records_created' => $recordsCreated,
-                'nameservers' => LinodeService::NAMESERVERS,
+                'nameservers' => LinodeService::BRANDED_NAMESERVERS,
                 'note' => "Set these nameservers at your domain registrar. Until you do, DNS records here will not take effect. Changes can take up to a few hours to propagate.",
                 'can_set_nameservers' => ($d = $resource->domain_id ? Domain::find($resource->domain_id) : null) ? $this->canDelegate($d) : false,
             ],
@@ -589,7 +589,7 @@ class LinodeController extends Controller
             return response()->json(['message' => 'This domain is not an active .tz domain registered through MoBilling. Set the nameservers at your registrar instead.'], 422);
         }
         try {
-            $result = app(NameserverService::class)->update($domain, LinodeService::NAMESERVERS, ['by_user' => auth()->id()]);
+            $result = app(NameserverService::class)->update($domain, LinodeService::BRANDED_NAMESERVERS, ['by_user' => auth()->id()]);
         } catch (\App\Exceptions\RegistrarApiException $e) {
             return response()->json(['message' => 'Registry error: ' . $e->getMessage()], 422);
         } catch (\RuntimeException $e) {

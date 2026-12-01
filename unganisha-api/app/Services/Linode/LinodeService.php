@@ -20,6 +20,16 @@ class LinodeService
 {
     public const BASE_URL = 'https://api.linode.com/v4';
     public const NAMESERVERS = ['ns1.linode.com', 'ns2.linode.com', 'ns3.linode.com', 'ns4.linode.com', 'ns5.linode.com'];
+
+    /**
+     * Same Linode anycast servers, under our own hostnames (A records already
+     * point at Linode's real NS IPs — see ns1-5.moinfotech.co.tz) and backed by
+     * registry nsset NSSET-MOINFOVPS1 — so clients never see "Linode" directly.
+     * Used wherever nameservers are SET or shown to a client; LinodeService::NAMESERVERS
+     * (the literal ns1-5.linode.com) is kept only for recognising domains set up
+     * before this existed.
+     */
+    public const BRANDED_NAMESERVERS = ['ns1.moinfotech.co.tz', 'ns2.moinfotech.co.tz', 'ns3.moinfotech.co.tz', 'ns4.moinfotech.co.tz', 'ns5.moinfotech.co.tz'];
     public const DOMAIN_TTLS = [0, 30, 120, 300, 3600, 7200, 14400, 28800, 57600, 86400, 172800, 345600, 604800, 1209600, 2419200];
     public const RECORD_TTLS = [0, 300, 3600, 7200, 14400, 28800, 57600, 86400, 172800, 345600, 604800, 1209600, 2419200];
     /** Values Linode accepts for a domain's SOA ttl_sec / refresh_sec / retry_sec / expire_sec (0 = "Default"). */

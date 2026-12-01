@@ -512,7 +512,7 @@ function NameserverCard({ result, onDone }: { result: AddDomainResult; onDone: (
       </Paper>
       {result.can_set_nameservers && (
         <Button color="orange" loading={set.isPending} onClick={() => {
-          if (window.confirm(`Change the registry nameservers of ${result.label} to ns1-ns5.linode.com now? Its website/email will switch to Linode DNS.`)) set.mutate();
+          if (window.confirm(`Change the registry nameservers of ${result.label} to our DNS now? Its website/email will switch to our DNS.`)) set.mutate();
         }}>Set nameservers now (registered with us)</Button>
       )}
       <Button variant="default" onClick={onDone}>Close</Button>
@@ -782,7 +782,7 @@ function DomainsTab({ canManage, serverFilter, setServerFilter }: { canManage: b
                         <Button size="xs" variant="subtle" loading={check.isPending && check.variables === d.id} onClick={() => check.mutate(d.id)}>Check NS</Button>
                         {canManage && d.our_domain?.can_set_nameservers && (
                           <Button size="xs" variant="light" color="orange" loading={setNs.isPending && setNs.variables === d.id}
-                            onClick={() => { if (window.confirm(`Change the registry nameservers of ${d.label} to ns1-ns5.linode.com now?`)) setNs.mutate(d.id); }}>Set nameservers now</Button>
+                            onClick={() => { if (window.confirm(`Change the registry nameservers of ${d.label} to our DNS now?`)) setNs.mutate(d.id); }}>Set nameservers now</Button>
                         )}
                         {canManage && <ActionIcon variant="light" onClick={() => setMapFor(d)}><IconLink size={16} /></ActionIcon>}
                       </Group>
