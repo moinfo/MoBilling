@@ -692,6 +692,8 @@ export interface PortalLinodeOverview {
 export const getPortalLinodeServer = (id: string) => api.get<{ data: PortalLinodeOverview }>(`/portal/linode/servers/${id}`);
 export const portalLinodeReboot = (id: string, confirm_label: string) =>
   api.post<{ message: string; data: PortalLinodeOverview['server'] }>(`/portal/linode/servers/${id}/reboot`, { confirm_label });
+export const portalLinodeResetPassword = (id: string, confirm_label: string) =>
+  api.post<{ message: string }>(`/portal/linode/servers/${id}/reset-password`, { confirm_label });
 export interface PortalAddDomainResult { id: string; domain: string; status: string; records_created: number; pointed: boolean; nameservers: string[] }
 export const portalLinodeRequestDomain = (id: string, p: { domain: string; soa_email?: string; ttl?: number; point_to_server?: boolean }) =>
   api.post<{ message: string; data: PortalAddDomainResult }>(`/portal/linode/servers/${id}/domain-requests`, p);

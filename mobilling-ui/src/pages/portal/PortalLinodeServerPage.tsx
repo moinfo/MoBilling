@@ -3,10 +3,10 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { Paper, Title, Table, Modal, Stack, Text, Alert, TextInput, Group, Button, Badge, Divider, Textarea, Loader, Drawer, Select, Checkbox, Code, CopyButton, ActionIcon, Center } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { notifications } from '@mantine/notifications';
-import { IconRefresh, IconLifebuoy, IconArrowLeft, IconPlus, IconSettings, IconCopy, IconCheck, IconWorldWww } from '@tabler/icons-react';
+import { IconRefresh, IconLifebuoy, IconArrowLeft, IconPlus, IconSettings, IconCopy, IconCheck, IconWorldWww, IconKey } from '@tabler/icons-react';
 import { useAuth } from '../../context/AuthContext';
 import {
-  getPortalLinodeServer, portalLinodeReboot, portalLinodeRequestDomain, portalLinodeSupportTicket, getPortalDnsRecords, addPortalDnsRecord, updatePortalDnsRecord,
+  getPortalLinodeServer, portalLinodeReboot, portalLinodeResetPassword, portalLinodeRequestDomain, portalLinodeSupportTicket, getPortalDnsRecords, addPortalDnsRecord, updatePortalDnsRecord,
   portalDnsPointToServer, PortalAddDomainResult, PortalSoa, getPortalDnsDomain, updatePortalDnsSoa,
 } from '../../api/portal';
 import { DOMAIN_TTLS, SOA_TTLS, LINODE_NAMESERVERS } from '../../api/linode';
@@ -116,6 +116,8 @@ export default function PortalLinodeServerPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [rebootOpen, setRebootOpen] = useState(false);
+  const [resetPwOpen, setResetPwOpen] = useState(false);
+  const [resetConfirm, setResetConfirm] = useState('');
   const [confirm, setConfirm] = useState('');
   const [domain, setDomain] = useState('');
   const [soa, setSoa] = useState((user as any)?.email ?? '');
@@ -136,6 +138,15 @@ export default function PortalLinodeServerPage() {
     onSuccess: (r) => {
       notifications.show({ color: 'green', message: r.data.message });
       setRebootOpen(false); setConfirm('');
+      qc.invalidateQueries({ queryKey: ['portal-subscriptions'] }); qc.invalidateQueries({ queryKey: key });
+    },
+    onError: (e) => notifications.show({ color: 'red', message: errMsg(e) }),
+  });
+  const resetPassword = useMutation({
+    mutationFn: () => portalLinodeResetPassword(id, resetConfirm),
+    onSuccess: (r) => {
+      notifications.show({ color: 'green', message: r.data.message });
+      setResetPwOpen(false); setResetConfirm('');
       qc.invalidateQueries({ queryKey: ['portal-subscriptions'] }); qc.invalidateQueries({ queryKey: key });
     },
     onError: (e) => notifications.show({ color: 'red', message: errMsg(e) }),
@@ -169,6 +180,10 @@ export default function PortalLinodeServerPage() {
               {isAdmin && (
                 <Button color="orange" variant="light" leftSection={<IconRefresh size={16} />} disabled={busy || info.server.status !== 'running'}
                   onClick={() => { setConfirm(''); setRebootOpen(true); }}>Reboot server</Button>
+              )}
+              {isAdmin && (
+                <Button color="red" variant="light" leftSection={<IconKey size={16} />} disabled={busy}
+                  onClick={() => { setResetConfirm(''); setResetPwOpen(true); }}>Reset root password</Button>
               )}
               {isAdmin && (
                 <Button leftSection={<IconPlus size={16} />} onClick={() => { setAdded(null); setAddOpen(true); }}>Add domain</Button>
@@ -241,7 +256,7 @@ export default function PortalLinodeServerPage() {
                       </>)}
                     </Paper>
                     <Group><Button loading={request.isPending} disabled={!domain.trim()} onClick={() => request.mutate()}>Ongeza domain</Button></Group>
-                    <Text size="xs" c="dimmed">The domain is added immediately. Afterwards, set the Linode nameservers at your domain registrar.</Text>
+                    <Text size="xs" c="dimmed">The domain is added immediately. Afterwards, set these nameservers at your domain registrar.</Text>
                   </Stack>
                 )}
           </>
@@ -255,6 +270,20 @@ export default function PortalLinodeServerPage() {
           <Group justify="flex-end">
             <Button variant="default" onClick={() => setRebootOpen(false)}>Cancel</Button>
             <Button color="orange" loading={reboot.isPending} disabled={confirm !== server.name} onClick={() => reboot.mutate()}>Reboot</Button>
+          </Group>
+        </Stack>
+      </Modal>
+
+      <Modal opened={resetPwOpen} onClose={() => setResetPwOpen(false)} title="Reset root password" zIndex={400}>
+        <Stack>
+          <Alert color="red">
+            The server will shut down, get a brand-new root password, and boot back up — your websites will be
+            unavailable for a few minutes. The new password will be emailed to you; it is never shown here.
+          </Alert>
+          <TextInput label={`Type the server name (${server.name}) to confirm`} value={resetConfirm} onChange={(e) => setResetConfirm(e.currentTarget.value)} />
+          <Group justify="flex-end">
+            <Button variant="default" onClick={() => setResetPwOpen(false)}>Cancel</Button>
+            <Button color="red" loading={resetPassword.isPending} disabled={resetConfirm !== server.name} onClick={() => resetPassword.mutate()}>Reset password</Button>
           </Group>
         </Stack>
       </Modal>

@@ -1258,6 +1258,7 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'client_portal'])->prefix('po
     Route::get('/linode/servers', [\App\Http\Controllers\Portal\PortalLinodeController::class, 'index']);
     Route::get('/linode/servers/{server}', [\App\Http\Controllers\Portal\PortalLinodeController::class, 'show']);
     Route::post('/linode/servers/{server}/reboot', [\App\Http\Controllers\Portal\PortalLinodeController::class, 'reboot'])->middleware('throttle:10,1');
+    Route::post('/linode/servers/{server}/reset-password', [\App\Http\Controllers\Portal\PortalLinodeController::class, 'resetPassword'])->middleware('throttle:5,1');
     Route::post('/linode/servers/{server}/domain-requests', [\App\Http\Controllers\Portal\PortalLinodeController::class, 'requestDomain'])->middleware('throttle:10,1');
     Route::post('/linode/servers/{server}/support-ticket', [\App\Http\Controllers\Portal\PortalLinodeController::class, 'supportTicket'])->middleware('throttle:10,1');
     Route::get('/linode/servers/{server}/domains/{domainResource}', [\App\Http\Controllers\Portal\PortalLinodeController::class, 'dnsDomain'])->middleware('throttle:60,1');

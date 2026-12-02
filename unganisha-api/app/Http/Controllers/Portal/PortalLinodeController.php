@@ -21,8 +21,10 @@ use Illuminate\Support\Facades\Notification;
 
 /**
  * Client self-service for a Linode server billed through the client's own subscription.
- * Clients can ONLY reboot (never shutdown/boot/delete), see the domains mapped to their server,
- * request a domain (staff decide) and open a support ticket. Remote ids / tokens are never returned.
+ * Clients can reboot and reset the root password (which shuts down/boots as part of the
+ * reset itself — never a standalone shutdown/boot/delete), see the domains mapped to their
+ * server, request a domain (staff decide) and open a support ticket. Remote ids / tokens
+ * are never returned.
  */
 class PortalLinodeController extends Controller
 {
@@ -30,6 +32,7 @@ class PortalLinodeController extends Controller
     private const REBOOT_PER_CLIENT_DAY = 5;
     private const MAX_DOMAIN_ADDS_PER_DAY = 10;
     private const MAX_TICKETS_PER_SERVER_DAY = 3;
+    private const RESET_PASSWORD_PER_SERVER_DAY = 2;
 
     /** The client's OWN active, linked, live instance — anything else is a 404 (never reveals other clients' servers). */
     private function ownServer(Request $request, string $id): LinodeResource
@@ -171,6 +174,75 @@ class PortalLinodeController extends Controller
         $this->audit($request, $srv, 'portal.server_reboot', ['result' => 'success', 'status_before' => $before]);
 
         return response()->json(['message' => "Reboot started for {$srv->label}. It usually takes 1-2 minutes.", 'data' => $this->serverFacts($srv)]);
+    }
+
+    // ── 2. reset root password (shuts down, resets on disk, boots back up) ──
+
+    public function resetPassword(Request $request, string $server): JsonResponse
+    {
+        $data = $request->validate(['confirm_label' => 'required|string|max:255']);
+        $srv = $this->ownServer($request, $server);
+        $user = $request->user();
+        abort_unless($user->role === 'admin', 403, 'Only portal administrators can reset the root password.');
+        $refuse = function (string $msg, int $code, string $why) use ($request, $srv) {
+            $this->audit($request, $srv, 'portal.server_reset_password_refused', ['reason' => $why], $code, $msg);
+            return response()->json(['message' => $msg], $code);
+        };
+
+        $account = LinodeAccount::withoutGlobalScopes()->where('id', $srv->linode_account_id)->where('tenant_id', $srv->tenant_id)->first();
+        if (!$account || $account->status !== 'active') return $refuse('Password reset is not available for this server right now. Please contact support.', 422, 'account_inactive');
+        if ($srv->status === 'gone') return $refuse('This server no longer exists.', 422, 'gone');
+        if ($data['confirm_label'] !== $srv->label) return $refuse('Type the exact server name to confirm.', 422, 'wrong_confirm');
+
+        $target = "{$srv->label} #{$srv->remote_id}";
+        $day = LinodeAuditLog::withoutGlobalScopes()->where('tenant_id', $srv->tenant_id)->where('linode_account_id', $account->id)
+            ->where('target', $target)->whereIn('action', ['portal.server_reset_password', 'instance.reset_password'])
+            ->where('created_at', '>=', now()->subDay());
+        if ($day->count() >= self::RESET_PASSWORD_PER_SERVER_DAY) {
+            return $refuse('Limit reached: at most ' . self::RESET_PASSWORD_PER_SERVER_DAY . ' password resets per server per day. Please contact support.', 429, 'server_day_limit');
+        }
+
+        $svc = new LinodeService($account);
+        try {
+            $live = (string) ($svc->getInstance($srv->remote_id)['status'] ?? '');
+            if ($live !== 'offline') {
+                if (in_array($live, LinodeService::BUSY_STATUSES, true)) {
+                    return $refuse("The server is busy right now (status: $live). Wait until it is running or offline, then try again.", 409, 'busy');
+                }
+                $svc->powerAction($srv->remote_id, 'shutdown');
+                $deadline = now()->addSeconds(60);
+                do {
+                    sleep(2);
+                    $live = (string) ($svc->getInstance($srv->remote_id)['status'] ?? '');
+                } while ($live !== 'offline' && now()->lt($deadline));
+                if ($live !== 'offline') {
+                    return $refuse("Timed out waiting for the server to shut down (still '$live'). Try again shortly.", 409, 'shutdown_timeout');
+                }
+            }
+
+            $newPassword = \Illuminate\Support\Str::password(24);
+            $svc->resetRootPassword($srv->remote_id, $newPassword);
+
+            if ($user->email || $user->phone) {
+                try {
+                    $user->notify(new \App\Notifications\LinodeVpsPasswordResetNotification($srv, $newPassword));
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::warning("Password reset email failed for {$srv->id}: {$e->getMessage()}");
+                }
+            }
+
+            $svc->powerAction($srv->remote_id, 'boot');
+        } catch (\DomainException $e) {
+            return $refuse($e->getMessage(), 409, 'domain_exception');
+        } catch (LinodeApiException $e) {
+            $this->audit($request, $srv, 'portal.server_reset_password', ['result' => 'failed'], $e->httpStatus ?: 502, $e->getMessage());
+            return response()->json(['message' => 'The password reset could not be completed. Please try again in a minute or contact support.'], 422);
+        }
+
+        $srv->update(['status' => 'booting']);
+        $this->audit($request, $srv, 'portal.server_reset_password', ['result' => 'success']);
+
+        return response()->json(['message' => 'Root password has been reset and emailed to you. The server is rebooting now.']);
     }
 
     // ── 3. request a domain (no Linode call here) ──
