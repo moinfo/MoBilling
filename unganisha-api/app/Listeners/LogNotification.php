@@ -5,6 +5,7 @@ namespace App\Listeners;
 use App\Channels\SmsChannel;
 use App\Channels\WhatsAppChannel;
 use App\Models\Client;
+use App\Models\ClientUser;
 use App\Models\CommunicationLog;
 use App\Models\User;
 use Illuminate\Notifications\Events\NotificationSent;
@@ -42,6 +43,14 @@ class LogNotification
                 : ($notifiable->phone ?? '');
         } elseif ($notifiable instanceof User) {
             $tenantId = $notifiable->tenant_id;
+            $recipient = $channel === 'email'
+                ? ($notifiable->email ?? '')
+                : ($notifiable->phone ?? '');
+        } elseif ($notifiable instanceof ClientUser) {
+            // Portal login account — a different model from Client/User, but still
+            // one of our own client's contacts, so it belongs on the same log.
+            $tenantId = $notifiable->tenant_id;
+            $clientId = $notifiable->client_id;
             $recipient = $channel === 'email'
                 ? ($notifiable->email ?? '')
                 : ($notifiable->phone ?? '');
