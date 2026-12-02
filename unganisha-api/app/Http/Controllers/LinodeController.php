@@ -363,6 +363,21 @@ class LinodeController extends Controller
         return response()->json(['message' => ucfirst($action) . ' requested for ' . $resource->label . '.', 'data' => $this->resourceArray($resource->load(['account:id,label,last_synced_at', 'client:id,name']))]);
     }
 
+    /** Live SSH host key fingerprints for one instance, for the client/staff to verify on first connect. */
+    public function sshFingerprints(LinodeResource $resource): JsonResponse
+    {
+        abort_unless($resource->type === 'instance', 404);
+        $ip = $resource->ipv4[0] ?? null;
+        if (!$ip) {
+            return response()->json(['message' => 'This server has no IPv4 address yet.'], 422);
+        }
+        try {
+            return response()->json(['data' => \App\Services\Linode\SshHostKeyService::fingerprints($ip)]);
+        } catch (\Throwable $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
     /**
      * Resets root's password directly on Linode's disk (independent of SSH/
      * cloud-init) when a client is locked out. Requires shutting the VPS down

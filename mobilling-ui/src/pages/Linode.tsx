@@ -23,6 +23,7 @@ import { getClients } from '../api/clients';
 import { DnsSections, DnsRecordModal, DnsRec, DnsPayload } from '../components/DnsSections';
 import LinodePowerModal, { BUSY_STATUSES } from '../components/LinodePowerModal';
 import LinodeResetPasswordModal from '../components/LinodeResetPasswordModal';
+import LinodeSshFingerprintsModal from '../components/LinodeSshFingerprintsModal';
 import { Menu } from '@mantine/core';
 import { usePermissions } from '../hooks/usePermissions';
 import { useNavigate } from 'react-router-dom';
@@ -392,6 +393,7 @@ function ServersTab({ canManage, onShowDomains }: { canManage: boolean; onShowDo
   const canPower = can('linode.power');
   const [powerFor, setPowerFor] = useState<{ s: LinodeResource; action: PowerAction } | null>(null);
   const [resetPwFor, setResetPwFor] = useState<LinodeResource | null>(null);
+  const [fpFor, setFpFor] = useState<LinodeResource | null>(null);
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [mapFor, setMapFor] = useState<LinodeResource | null>(null);
@@ -471,6 +473,7 @@ function ServersTab({ canManage, onShowDomains }: { canManage: boolean; onShowDo
                           <Menu.Item disabled={s.status !== 'offline'} onClick={() => setPowerFor({ s, action: 'boot' })}>Boot</Menu.Item>
                           <Menu.Divider />
                           <Menu.Item leftSection={<IconKey size={14} />} onClick={() => setResetPwFor(s)}>Reset root password</Menu.Item>
+                          <Menu.Item leftSection={<IconKey size={14} />} onClick={() => setFpFor(s)}>SSH fingerprints</Menu.Item>
                         </Menu.Dropdown>
                       </Menu>
                     )}
@@ -486,6 +489,7 @@ function ServersTab({ canManage, onShowDomains }: { canManage: boolean; onShowDo
       </Table.ScrollContainer>
       {powerFor && <LinodePowerModal server={powerFor.s} action={powerFor.action} onClose={() => setPowerFor(null)} />}
       {resetPwFor && <LinodeResetPasswordModal server={resetPwFor} onClose={() => setResetPwFor(null)} />}
+      {fpFor && <LinodeSshFingerprintsModal server={fpFor} onClose={() => setFpFor(null)} />}
       {mapFor && <MapModal resource={mapFor} onClose={() => setMapFor(null)} />}
       {billFor && <BillModal resource={billFor} onClose={() => setBillFor(null)} />}
     </Paper>

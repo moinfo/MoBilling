@@ -164,6 +164,8 @@ export const linodePower = (id: string, d: { action: PowerAction; confirm_label?
 export const getLinodeServerStatus = (id: string) => api.get<{ data: { id: string; status: string } }>(`/linode/servers/${id}/status`);
 export const resetLinodeVpsPassword = (id: string, confirm_label: string) =>
   api.post<{ message: string }>(`/linode/servers/${id}/reset-password`, { confirm_label });
+export interface SshFingerprint { type: string; fingerprint: string }
+export const getLinodeSshFingerprints = (id: string) => api.get<{ data: SshFingerprint[] }>(`/linode/servers/${id}/ssh-fingerprints`);
 
 export interface LinodeCostsRow {
   account_id: string; label: string; error: string | null;

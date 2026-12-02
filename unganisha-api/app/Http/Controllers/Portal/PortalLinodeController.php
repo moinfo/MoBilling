@@ -176,6 +176,21 @@ class PortalLinodeController extends Controller
         return response()->json(['message' => "Reboot started for {$srv->label}. It usually takes 1-2 minutes.", 'data' => $this->serverFacts($srv)]);
     }
 
+    /** Live SSH host key fingerprints for the client's own server, to verify on first connect. */
+    public function sshFingerprints(Request $request, string $server): JsonResponse
+    {
+        $srv = $this->ownServer($request, $server);
+        $ip = $srv->ipv4[0] ?? null;
+        if (!$ip) {
+            return response()->json(['message' => 'This server has no IPv4 address yet.'], 422);
+        }
+        try {
+            return response()->json(['data' => \App\Services\Linode\SshHostKeyService::fingerprints($ip)]);
+        } catch (\Throwable $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
     // ── 2. reset root password (shuts down, resets on disk, boots back up) ──
 
     public function resetPassword(Request $request, string $server): JsonResponse

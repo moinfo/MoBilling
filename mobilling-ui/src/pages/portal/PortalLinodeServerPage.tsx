@@ -7,7 +7,7 @@ import { IconRefresh, IconLifebuoy, IconArrowLeft, IconPlus, IconSettings, IconC
 import { useAuth } from '../../context/AuthContext';
 import {
   getPortalLinodeServer, portalLinodeReboot, portalLinodeResetPassword, portalLinodeRequestDomain, portalLinodeSupportTicket, getPortalDnsRecords, addPortalDnsRecord, updatePortalDnsRecord,
-  portalDnsPointToServer, PortalAddDomainResult, PortalSoa, getPortalDnsDomain, updatePortalDnsSoa,
+  portalDnsPointToServer, PortalAddDomainResult, PortalSoa, getPortalDnsDomain, updatePortalDnsSoa, getPortalLinodeSshFingerprints,
 } from '../../api/portal';
 import { DOMAIN_TTLS, SOA_TTLS, LINODE_NAMESERVERS } from '../../api/linode';
 import { DnsSections, DnsRecordModal, DnsRec, DnsPayload, dnsErrMsg, ttlSelectData } from '../../components/DnsSections';
@@ -118,6 +118,7 @@ export default function PortalLinodeServerPage() {
   const [rebootOpen, setRebootOpen] = useState(false);
   const [resetPwOpen, setResetPwOpen] = useState(false);
   const [resetConfirm, setResetConfirm] = useState('');
+  const [fpOpen, setFpOpen] = useState(false);
   const [confirm, setConfirm] = useState('');
   const [domain, setDomain] = useState('');
   const [soa, setSoa] = useState((user as any)?.email ?? '');
@@ -132,6 +133,10 @@ export default function PortalLinodeServerPage() {
   const { data, isLoading, error } = useQuery({ queryKey: key, queryFn: () => getPortalLinodeServer(id), retry: false });
   const info = data?.data?.data;
   const server = { id, name: info?.server.name ?? '', status: info?.server.status };
+  const fp = useQuery({
+    queryKey: ['portal-linode-ssh-fp', id], queryFn: () => getPortalLinodeSshFingerprints(id),
+    enabled: fpOpen, retry: false,
+  });
 
   const reboot = useMutation({
     mutationFn: () => portalLinodeReboot(id, confirm),
@@ -188,6 +193,7 @@ export default function PortalLinodeServerPage() {
               {isAdmin && (
                 <Button leftSection={<IconPlus size={16} />} onClick={() => { setAdded(null); setAddOpen(true); }}>Add domain</Button>
               )}
+              <Button variant="light" leftSection={<IconKey size={16} />} onClick={() => setFpOpen(true)}>Verify SSH fingerprint</Button>
               <Button variant="light" leftSection={<IconLifebuoy size={16} />} onClick={() => setTicketOpen(true)}>Request server support</Button>
             </Group>
 
@@ -284,6 +290,29 @@ export default function PortalLinodeServerPage() {
           <Group justify="flex-end">
             <Button variant="default" onClick={() => setResetPwOpen(false)}>Cancel</Button>
             <Button color="red" loading={resetPassword.isPending} disabled={resetConfirm !== server.name} onClick={() => resetPassword.mutate()}>Reset password</Button>
+          </Group>
+        </Stack>
+      </Modal>
+
+      <Modal opened={fpOpen} onClose={() => setFpOpen(false)} title="SSH host key fingerprints" zIndex={400}>
+        <Stack>
+          <Text size="sm" c="dimmed">
+            Compare these against what your SSH client shows on first connect — if they don't match, do not proceed.
+          </Text>
+          {fp.isLoading ? <Loader size="sm" /> : fp.isError ? (
+            <Alert color="red">{errMsg(fp.error)}</Alert>
+          ) : (
+            <Stack gap={6}>
+              {(fp.data?.data.data ?? []).map((k) => (
+                <Group key={k.type} justify="space-between" wrap="nowrap">
+                  <Text size="sm" fw={600} w={80}>{k.type}</Text>
+                  <Code style={{ flex: 1 }}>{k.fingerprint}</Code>
+                </Group>
+              ))}
+            </Stack>
+          )}
+          <Group justify="flex-end">
+            <Button variant="default" onClick={() => setFpOpen(false)}>Close</Button>
           </Group>
         </Stack>
       </Modal>

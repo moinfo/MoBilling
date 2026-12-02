@@ -880,6 +880,7 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'tenant'])->group(function ()
         Route::get('/accounts', [\App\Http\Controllers\LinodeController::class, 'accounts']);
         Route::get('/servers', [\App\Http\Controllers\LinodeController::class, 'servers']);
         Route::get('/servers/{resource}/status', [\App\Http\Controllers\LinodeController::class, 'serverStatus']);
+        Route::get('/servers/{resource}/ssh-fingerprints', [\App\Http\Controllers\LinodeController::class, 'sshFingerprints']);
         Route::get('/domains', [\App\Http\Controllers\LinodeController::class, 'domains']);
         Route::get('/domains/{resource}/records', [\App\Http\Controllers\LinodeController::class, 'records']);
         Route::post('/domains/{resource}/check-nameservers', [\App\Http\Controllers\LinodeController::class, 'checkNameservers']);
@@ -1257,6 +1258,7 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'client_portal'])->prefix('po
     Route::get('/subscriptions', [PortalSubscriptionController::class, 'index']);
     Route::get('/linode/servers', [\App\Http\Controllers\Portal\PortalLinodeController::class, 'index']);
     Route::get('/linode/servers/{server}', [\App\Http\Controllers\Portal\PortalLinodeController::class, 'show']);
+    Route::get('/linode/servers/{server}/ssh-fingerprints', [\App\Http\Controllers\Portal\PortalLinodeController::class, 'sshFingerprints'])->middleware('throttle:20,1');
     Route::post('/linode/servers/{server}/reboot', [\App\Http\Controllers\Portal\PortalLinodeController::class, 'reboot'])->middleware('throttle:10,1');
     Route::post('/linode/servers/{server}/reset-password', [\App\Http\Controllers\Portal\PortalLinodeController::class, 'resetPassword'])->middleware('throttle:5,1');
     Route::post('/linode/servers/{server}/domain-requests', [\App\Http\Controllers\Portal\PortalLinodeController::class, 'requestDomain'])->middleware('throttle:10,1');
