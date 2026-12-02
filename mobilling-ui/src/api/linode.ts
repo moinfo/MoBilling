@@ -162,6 +162,8 @@ export type PowerAction = 'reboot' | 'shutdown' | 'boot';
 export const linodePower = (id: string, d: { action: PowerAction; confirm_label?: string; confirm?: boolean }) =>
   api.post<{ message: string; data: LinodeResource }>(`/linode/servers/${id}/power`, d);
 export const getLinodeServerStatus = (id: string) => api.get<{ data: { id: string; status: string } }>(`/linode/servers/${id}/status`);
+export const resetLinodeVpsPassword = (id: string, confirm_label: string) =>
+  api.post<{ message: string }>(`/linode/servers/${id}/reset-password`, { confirm_label });
 
 export interface LinodeCostsRow {
   account_id: string; label: string; error: string | null;

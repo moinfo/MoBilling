@@ -22,6 +22,7 @@ import api from '../api/axios';
 import { getClients } from '../api/clients';
 import { DnsSections, DnsRecordModal, DnsRec, DnsPayload } from '../components/DnsSections';
 import LinodePowerModal, { BUSY_STATUSES } from '../components/LinodePowerModal';
+import LinodeResetPasswordModal from '../components/LinodeResetPasswordModal';
 import { Menu } from '@mantine/core';
 import { usePermissions } from '../hooks/usePermissions';
 import { useNavigate } from 'react-router-dom';
@@ -390,6 +391,7 @@ function ServersTab({ canManage, onShowDomains }: { canManage: boolean; onShowDo
   const canBill = can('linode.manage') && can('client_subscriptions.create');
   const canPower = can('linode.power');
   const [powerFor, setPowerFor] = useState<{ s: LinodeResource; action: PowerAction } | null>(null);
+  const [resetPwFor, setResetPwFor] = useState<LinodeResource | null>(null);
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [mapFor, setMapFor] = useState<LinodeResource | null>(null);
@@ -467,6 +469,8 @@ function ServersTab({ canManage, onShowDomains }: { canManage: boolean; onShowDo
                           <Menu.Item disabled={s.status !== 'running'} onClick={() => setPowerFor({ s, action: 'reboot' })}>Reboot</Menu.Item>
                           <Menu.Item color="red" disabled={s.status !== 'running'} onClick={() => setPowerFor({ s, action: 'shutdown' })}>Shutdown</Menu.Item>
                           <Menu.Item disabled={s.status !== 'offline'} onClick={() => setPowerFor({ s, action: 'boot' })}>Boot</Menu.Item>
+                          <Menu.Divider />
+                          <Menu.Item leftSection={<IconKey size={14} />} onClick={() => setResetPwFor(s)}>Reset root password</Menu.Item>
                         </Menu.Dropdown>
                       </Menu>
                     )}
@@ -481,6 +485,7 @@ function ServersTab({ canManage, onShowDomains }: { canManage: boolean; onShowDo
         </Table>
       </Table.ScrollContainer>
       {powerFor && <LinodePowerModal server={powerFor.s} action={powerFor.action} onClose={() => setPowerFor(null)} />}
+      {resetPwFor && <LinodeResetPasswordModal server={resetPwFor} onClose={() => setResetPwFor(null)} />}
       {mapFor && <MapModal resource={mapFor} onClose={() => setMapFor(null)} />}
       {billFor && <BillModal resource={billFor} onClose={() => setBillFor(null)} />}
     </Paper>

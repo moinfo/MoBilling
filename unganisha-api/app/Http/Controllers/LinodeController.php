@@ -363,6 +363,72 @@ class LinodeController extends Controller
         return response()->json(['message' => ucfirst($action) . ' requested for ' . $resource->label . '.', 'data' => $this->resourceArray($resource->load(['account:id,label,last_synced_at', 'client:id,name']))]);
     }
 
+    /**
+     * Resets root's password directly on Linode's disk (independent of SSH/
+     * cloud-init) when a client is locked out. Requires shutting the VPS down
+     * first (Linode's own requirement) and boots it back up after — a few
+     * seconds of downtime. Mails the new password to the client exactly like
+     * the original provisioning email; never returned to the frontend.
+     */
+    public function resetPassword(Request $request, LinodeResource $resource): JsonResponse
+    {
+        abort_unless($resource->type === 'instance', 404);
+        $data = $request->validate(['confirm_label' => 'required|string|max:255']);
+        if ($data['confirm_label'] !== $resource->label) {
+            return response()->json(['message' => 'Type the exact server name to confirm.'], 422);
+        }
+        $account = LinodeAccount::findOrFail($resource->linode_account_id);
+        if ($account->status !== 'active') {
+            return response()->json(['message' => 'This Linode account is not active. Fix the token on the Accounts tab first.'], 422);
+        }
+        if ($resource->status === 'gone') {
+            return response()->json(['message' => 'This server no longer exists at Linode.'], 422);
+        }
+
+        $target = "{$resource->label} #{$resource->remote_id}";
+        $svc = new LinodeService($account);
+
+        try {
+            $live = (string) ($svc->getInstance($resource->remote_id)['status'] ?? '');
+            if ($live !== 'offline') {
+                if (in_array($live, LinodeService::BUSY_STATUSES, true)) {
+                    return response()->json(['message' => "The server is busy right now (status: $live). Wait until it is running or offline, then try again."], 409);
+                }
+                $svc->powerAction($resource->remote_id, 'shutdown');
+                $deadline = now()->addSeconds(60);
+                do {
+                    sleep(2);
+                    $live = (string) ($svc->getInstance($resource->remote_id)['status'] ?? '');
+                } while ($live !== 'offline' && now()->lt($deadline));
+                if ($live !== 'offline') {
+                    return response()->json(['message' => "Timed out waiting for the server to shut down (still '$live'). Try again shortly."], 409);
+                }
+            }
+
+            $newPassword = \Illuminate\Support\Str::password(24);
+            $svc->resetRootPassword($resource->remote_id, $newPassword);
+            $svc->powerAction($resource->remote_id, 'boot');
+        } catch (\DomainException $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
+        } catch (LinodeApiException $e) {
+            $this->audit($account, 'instance.reset_password', $target, ['result' => 'failed'], $e->httpStatus ?: 502, $e->getMessage());
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        $resource->update(['status' => 'booting']);
+        $this->audit($account, 'instance.reset_password', $target, ['result' => 'success']);
+
+        if ($resource->client && ($resource->client->email || $resource->client->phone)) {
+            try {
+                $resource->client->notify(new \App\Notifications\LinodeVpsPasswordResetNotification($resource, $newPassword));
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning("Password reset email failed for {$resource->id}: {$e->getMessage()}");
+            }
+        }
+
+        return response()->json(['message' => 'Root password has been reset and emailed to the client. The server is rebooting now.']);
+    }
+
     /** Refresh ONE instance's status live (for UI polling after a power action). */
     public function serverStatus(LinodeResource $resource): JsonResponse
     {

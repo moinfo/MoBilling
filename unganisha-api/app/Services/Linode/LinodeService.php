@@ -396,6 +396,12 @@ class LinodeService
         return $live;
     }
 
+    /** Resets root's password directly on disk (independent of SSH/cloud-init) — Linode requires the instance to be 'offline' first. */
+    public function resetRootPassword(string|int $instanceId, string $newPassword): void
+    {
+        $this->request('POST', "/linode/instances/" . (int) $instanceId . "/password", ['root_pass' => $newPassword], 'instance.reset_password', (string) $instanceId);
+    }
+
     // ── transport ──
 
     private function paginate(string $path): array
@@ -428,6 +434,13 @@ class LinodeService
             while (true) {
                 $http = Http::withToken($this->account->token)->acceptJson()->timeout(20)->connectTimeout(10);
                 $url = self::BASE_URL . $path;
+                // A bodyless action (boot/reboot/shutdown/logout, etc.) must send a JSON
+                // OBJECT, not Laravel's default json_encode([]) === "[]" — Linode's API
+                // validates some of these (boot, notably) against an object schema and
+                // rejects a bare array with a misleading "Invalid JSON".
+                if ($params === [] && in_array($method, ['POST', 'PUT'], true)) {
+                    $http = $http->withBody('{}', 'application/json');
+                }
                 try {
                     $res = match ($method) {
                         'GET'    => $http->get($url, $params),

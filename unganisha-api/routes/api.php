@@ -886,6 +886,7 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'tenant'])->group(function ()
     });
     Route::middleware('permission:linode.power')->prefix('linode')->group(function () {
         Route::post('/servers/{resource}/power', [\App\Http\Controllers\LinodeController::class, 'power']);
+        Route::post('/servers/{resource}/reset-password', [\App\Http\Controllers\LinodeController::class, 'resetPassword']);
     });
     Route::middleware('permission:linode.manage')->prefix('linode')->group(function () {
         Route::post('/accounts', [\App\Http\Controllers\LinodeController::class, 'storeAccount']);
