@@ -595,3 +595,21 @@ export const getWifiSettlementsSummary = () =>
 
 export const settleWifiVoucherPurchase = (id: string, data: { method: string; reference?: string; notes?: string }) =>
   api.post(`/admin/wifi-settlements/${id}/settle`, data);
+
+// ─── Cross-tenant auto-provisioning holds/failures ────
+
+export interface ProvisioningIssueRow {
+  kind: 'domain' | 'subscription' | 'hosting_account';
+  tenant_id: string;
+  tenant_name: string;
+  client_name: string | null;
+  label: string | null;
+  reason: string;
+  amount: number | null;
+  status: 'held' | 'failed';
+  detail: string | null;
+  at: string;
+}
+
+export const getProvisioningIssues = (params?: { tenant_id?: string }) =>
+  api.get<{ data: ProvisioningIssueRow[] }>('/admin/provisioning-issues', { params });

@@ -261,6 +261,9 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'super_admin'])->prefix('admi
     Route::get('/wifi-settlements/summary', [\App\Http\Controllers\Admin\WifiSettlementController::class, 'summary']);
     Route::post('/wifi-settlements/{id}/settle', [\App\Http\Controllers\Admin\WifiSettlementController::class, 'settle']);
 
+    // Cross-tenant auto-provisioning holds/failures (super admin)
+    Route::get('/provisioning-issues', [\App\Http\Controllers\Admin\ProvisioningIssuesController::class, 'index']);
+
     // Role templates (super admin)
     Route::get('/role-templates', [RoleTemplateController::class, 'index']);
     Route::get('/role-templates/{type}', [RoleTemplateController::class, 'show']);

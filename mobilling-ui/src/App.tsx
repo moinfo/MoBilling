@@ -53,6 +53,7 @@ const Roles = lazy(() => import('./pages/Roles'));
 const AdminDashboard = lazy(() => import('./pages/admin/Dashboard'));
 const Tenants = lazy(() => import('./pages/admin/Tenants'));
 const WifiSettlements = lazy(() => import('./pages/admin/WifiSettlements'));
+const ProvisioningIssues = lazy(() => import('./pages/admin/ProvisioningIssues'));
 const TenantUsers = lazy(() => import('./pages/admin/TenantUsers'));
 const EmailSettings = lazy(() => import('./pages/admin/EmailSettings'));
 const SmsSettingsAdmin = lazy(() => import('./pages/admin/SmsSettings'));
@@ -267,6 +268,7 @@ export default function App() {
                   <Route path="/admin/dashboard" element={<AdminDashboard />} />
                   <Route path="/admin/tenants" element={<Tenants />} />
                   <Route path="/admin/wifi-settlements" element={<WifiSettlements />} />
+                  <Route path="/admin/provisioning-issues" element={<ProvisioningIssues />} />
                   <Route path="/admin/tenants/:tenantId" element={<TenantProfile />} />
                   <Route path="/admin/tenants/:tenantId/users" element={<TenantUsers />} />
                   <Route path="/admin/email-settings" element={<EmailSettings />} />

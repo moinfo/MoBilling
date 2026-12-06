@@ -71,8 +71,20 @@ class ProvisionLinodeVpsInstance extends BaseLinodeJob
                 'client_subscription_id' => $sub->id,
                 'synced_at'              => now(),
             ]);
+
+            if (!empty($sub->metadata['provision_failed'] ?? null)) {
+                $meta = $sub->metadata;
+                unset($meta['provision_failed']);
+                ClientSubscription::withoutGlobalScopes()->whereKey($sub->id)->update(['metadata' => $meta]);
+            }
         } catch (\Throwable $e) {
             Log::error("ProvisionLinodeVpsInstance failed for subscription {$sub->id}: {$e->getMessage()}");
+            // No LinodeResource row exists yet to carry a 'failed' status of its own —
+            // flag it on the subscription (same convention as TenantWalletGateService's
+            // wallet_hold) so it still surfaces in Admin > Provisioning Issues.
+            $meta = $sub->metadata ?? [];
+            $meta['provision_failed'] = ['reason' => 'linode_api_error', 'error' => $e->getMessage(), 'at' => now()->toIso8601String()];
+            ClientSubscription::withoutGlobalScopes()->whereKey($sub->id)->update(['metadata' => $meta]);
             return;
         }
 
