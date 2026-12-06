@@ -504,7 +504,11 @@ export default function Domains() {
                         )}
                       </Table.Td>
                       <Table.Td>
-                        {d.meta?.awaiting_manual_registration ? (
+                        {d.meta?.wallet_hold ? (
+                          <Tooltip label={`Held — wallet balance is too low to pay for this. Needs ${d.meta.wallet_hold.amount_needed != null ? formatCurrency(d.meta.wallet_hold.amount_needed) : 'more balance'}. Top up the wallet, then use Retry.`}>
+                            <Badge size="sm" color="yellow" variant="light">Wallet hold</Badge>
+                          </Tooltip>
+                        ) : d.meta?.awaiting_manual_registration ? (
                           <Tooltip label={d.meta?.registrar === 'namecom' ? 'Invoice paid - register it at Name.com (red button), or mark it registered if you did it elsewhere' : 'Invoice paid — no registrar integration for this TLD, register it yourself then mark it here'}>
                             <Badge size="sm" color="orange" variant="light">Awaiting Registration</Badge>
                           </Tooltip>
@@ -542,6 +546,14 @@ export default function Domains() {
                               <ActionIcon variant="light" color="red" loading={retryingId === d.id}
                                 onClick={() => retryDomainAction(d)}>
                                 <IconRotateClockwise size={15} />
+                              </ActionIcon>
+                            </Tooltip>
+                          )}
+                          {can('domains.create') && d.meta?.wallet_hold && (
+                            <Tooltip label="Try again now using the current wallet balance">
+                              <ActionIcon variant="light" color="yellow" loading={retryingId === d.id}
+                                onClick={() => retryDomainAction(d)}>
+                                <IconWallet size={15} />
                               </ActionIcon>
                             </Tooltip>
                           )}

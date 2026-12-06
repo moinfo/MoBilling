@@ -12,6 +12,7 @@ use App\Models\DomainTld;
 use App\Models\Server;
 use App\Services\DocumentNumberService;
 use App\Services\Registrar\DomainRegistrarManager;
+use App\Services\TenantWalletGateService;
 use App\Services\TznicWhoisService;
 use App\Services\WhmService;
 use Illuminate\Http\Request;
@@ -845,8 +846,16 @@ class DomainController extends Controller
      */
     public function retry(Request $request, Domain $domain)
     {
-        if ($domain->status !== 'failed') {
-            return response()->json(['message' => 'Only a failed domain action can be retried.'], 422);
+        // A wallet-gated reseller tenant's domain sits `pending` with
+        // meta.wallet_hold while short of balance (TenantWalletGateService) —
+        // never `failed`, since no registrar call was ever attempted. Treat
+        // it as retryable too: this is the tenant topping up and asking to
+        // complete it now, same as TenantWalletGateService::retryHeld() does
+        // automatically right after a top-up, just on demand.
+        $isHeld = $domain->status === 'pending' && !empty($domain->meta['wallet_hold'] ?? null);
+
+        if ($domain->status !== 'failed' && !$isHeld) {
+            return response()->json(['message' => 'Only a failed or wallet-held domain action can be retried.'], 422);
         }
 
         $pendingAction = $domain->meta['pending_action'] ?? null;
@@ -861,6 +870,15 @@ class DomainController extends Controller
         $data = $request->validate(['auth_info' => 'nullable|string|max:255']);
         if ($pendingAction === 'transfer' && !empty($data['auth_info'])) {
             $domain->epp_auth_info = $data['auth_info'];
+        }
+
+        if ($isHeld && !app(TenantWalletGateService::class)->allowDomainFulfillment($domain)) {
+            $needed = $domain->meta['wallet_hold']['amount_needed'] ?? null;
+            return response()->json([
+                'message' => $needed
+                    ? 'Still short on wallet balance — top up by at least ' . number_format((float) $needed) . ' and try again.'
+                    : 'Wallet balance is still insufficient for this domain.',
+            ], 422);
         }
 
         $domain->status = 'pending';
