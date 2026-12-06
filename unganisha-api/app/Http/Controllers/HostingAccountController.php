@@ -15,6 +15,7 @@ use App\Models\Domain;
 use App\Models\HostingAccount;
 use App\Models\ProductService;
 use App\Models\Server;
+use App\Services\TenantWalletGateService;
 use App\Services\WhmService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -1135,7 +1136,15 @@ class HostingAccountController extends Controller
         return $flagged;
     }
 
-    /** Manually provision the hosting account for a subscription. */
+    /**
+     * Manually provision the hosting account for a subscription.
+     *
+     * Was dispatching straight to ProvisionHostingAccount with no wallet-gate
+     * check at all — for a wallet-gated reseller tenant, that let staff
+     * provision a real WHM account for free from this one button, bypassing
+     * the exact debit TenantWalletGateService::allowHostingProvision()
+     * enforces everywhere else this job gets dispatched from.
+     */
     public function provision(ClientSubscription $clientSubscription)
     {
         if ($clientSubscription->hostingAccount()->exists()) {
@@ -1143,6 +1152,15 @@ class HostingAccountController extends Controller
         }
         if ($clientSubscription->productService?->provisioning_type !== 'whm_cpanel') {
             return response()->json(['message' => 'This product is not configured for WHM provisioning.'], 422);
+        }
+
+        if (!app(TenantWalletGateService::class)->allowHostingProvision($clientSubscription)) {
+            $needed = $clientSubscription->fresh()->metadata['wallet_hold']['amount_needed'] ?? null;
+            return response()->json([
+                'message' => $needed
+                    ? 'Held — wallet balance is short by at least ' . number_format((float) $needed) . '. Top up the wallet and try again.'
+                    : 'Wallet balance is insufficient to provision this.',
+            ], 422);
         }
 
         ProvisionHostingAccount::dispatch($clientSubscription);
@@ -1168,6 +1186,62 @@ class HostingAccountController extends Controller
         }
 
         return response()->json(['message' => 'Still failed — check the server/provisioning log for details and try again.'], 422);
+    }
+
+    /**
+     * Wallet-gated reseller tenants (Tenant::is_wallet_gated) that are short
+     * of balance never even get a HostingAccount row — TenantWalletGateService
+     * holds the ClientSubscription itself (metadata.wallet_hold) before
+     * ProvisionHostingAccount::dispatch() is ever called, so it's otherwise
+     * invisible on this page. Surfaced separately here rather than merged
+     * into the paginated index() below, since there's no real HostingAccount
+     * row to represent it yet.
+     */
+    public function held()
+    {
+        $subs = ClientSubscription::withoutGlobalScopes()
+            ->whereNotNull('metadata->wallet_hold')
+            ->whereDoesntHave('hostingAccount')
+            ->with(['client:id,name', 'productService:id,name,provisioning_type'])
+            ->get()
+            ->filter(fn ($s) => $s->productService?->provisioning_type === 'whm_cpanel')
+            ->map(function ($s) {
+                $hold = $s->metadata['wallet_hold'] ?? [];
+                return [
+                    'id'            => $s->id,
+                    'domain'        => $s->metadata['domain'] ?? $s->label,
+                    'client_name'   => $s->client?->name,
+                    'product_name'  => $s->productService?->name,
+                    'reason'        => $hold['reason'] ?? 'insufficient_balance',
+                    'amount_needed' => $hold['amount_needed'] ?? null,
+                    'at'            => $hold['at'] ?? $s->updated_at,
+                ];
+            })
+            ->values();
+
+        return response()->json(['data' => $subs]);
+    }
+
+    /** On-demand version of TenantWalletGateService::retryHeld() for a single subscription, called after the tenant tops up. */
+    public function retryHeld(ClientSubscription $clientSubscription)
+    {
+        abort_unless(!empty($clientSubscription->metadata['wallet_hold'] ?? null), 422, 'This subscription is not on hold.');
+
+        if (!app(TenantWalletGateService::class)->allowHostingProvision($clientSubscription)) {
+            $needed = $clientSubscription->fresh()->metadata['wallet_hold']['amount_needed'] ?? null;
+            return response()->json([
+                'message' => $needed
+                    ? 'Still short on wallet balance — top up by at least ' . number_format((float) $needed) . ' and try again.'
+                    : 'Wallet balance is still insufficient for this subscription.',
+            ], 422);
+        }
+
+        $product = $clientSubscription->productService;
+        if ($product && $product->provisioning_type === 'whm_cpanel' && !$clientSubscription->hostingAccount) {
+            ProvisionHostingAccount::dispatch($clientSubscription);
+        }
+
+        return response()->json(['message' => "Provisioning {$clientSubscription->label}\u{2026}"]);
     }
 
     /** Price preview for a manual "generate invoice" action — computes, doesn't create anything. */

@@ -7,12 +7,13 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { notifications } from '@mantine/notifications';
 import {
   IconSearch, IconExternalLink, IconPlayerPause, IconPlayerPlay,
-  IconTrash, IconPackage, IconHistory, IconWorld, IconReceipt2, IconAlertTriangle, IconRefresh,
+  IconTrash, IconPackage, IconHistory, IconWorld, IconReceipt2, IconAlertTriangle, IconRefresh, IconWallet,
 } from '@tabler/icons-react';
 import {
   getHostingAccounts, getHostingLogs, suspendHosting, unsuspendHosting, retryHosting,
   terminateHosting, changeHostingPackage, getHostingSso, getServerPackages,
   getHostingInvoicePreview, generateHostingInvoice,
+  getHeldHostingSubscriptions, retryHeldHostingSubscription,
   HostingAccount, ProvisioningLog, HOSTING_STATUS_COLORS,
 } from '../api/hosting';
 import { usePermissions } from '../hooks/usePermissions';
@@ -178,7 +179,16 @@ export default function HostingAccounts() {
   const accounts: HostingAccount[] = data?.data?.data?.data ?? [];
   const lastPage: number = data?.data?.data?.last_page ?? 1;
 
-  const invalidate = () => qc.invalidateQueries({ queryKey: ['hosting-accounts'] });
+  const { data: heldData } = useQuery({
+    queryKey: ['hosting-accounts-held'],
+    queryFn: getHeldHostingSubscriptions,
+  });
+  const held = heldData?.data?.data ?? [];
+
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ['hosting-accounts'] });
+    qc.invalidateQueries({ queryKey: ['hosting-accounts-held'] });
+  };
 
   const actionMutation = useMutation({
     mutationFn: ({ fn, id }: { fn: (id: string) => Promise<any>; id: string }) => fn(id),
@@ -223,6 +233,32 @@ export default function HostingAccounts() {
           <Title order={2}>Hosting Accounts</Title>
         </Group>
       </Group>
+
+      {held.length > 0 && (
+        <Alert color="yellow" icon={<IconWallet size={18} />} title="Held — waiting on wallet balance">
+          <Stack gap="xs">
+            <Text size="sm">
+              Already invoiced and debited from the wallet, but not yet created on the server — the
+              wallet balance was too low at the time. Top up, then retry.
+            </Text>
+            {held.map((h) => (
+              <Group key={h.id} justify="space-between" wrap="nowrap">
+                <div>
+                  <Text size="sm" fw={600}>{h.domain}{h.client_name ? ` — ${h.client_name}` : ''}</Text>
+                  <Text size="xs" c="dimmed">
+                    {h.product_name ?? 'Hosting'} · needs {h.amount_needed != null ? formatCurrency(h.amount_needed) : 'more balance'}
+                  </Text>
+                </div>
+                <Button size="compact-xs" variant="light" color="yellow" leftSection={<IconRefresh size={13} />}
+                  loading={actionMutation.isPending}
+                  onClick={() => actionMutation.mutate({ fn: retryHeldHostingSubscription, id: h.id })}>
+                  Retry
+                </Button>
+              </Group>
+            ))}
+          </Stack>
+        </Alert>
+      )}
 
       <Group gap="xs">
         <TextInput

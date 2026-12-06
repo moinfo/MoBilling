@@ -341,6 +341,24 @@ export const changeHostingPackage = (id: string, pkg: string) =>
   api.post(`/hosting-accounts/${id}/change-package`, { package: pkg });
 export const getHostingSso = (id: string) => api.post<{ url: string }>(`/hosting-accounts/${id}/sso`);
 
+// ── Wallet-held subscriptions (wallet-gated reseller tenant, short of balance) ──
+
+export interface HeldHostingSubscription {
+  id: string;
+  domain: string;
+  client_name: string | null;
+  product_name: string | null;
+  reason: string;
+  amount_needed: number | null;
+  at: string;
+}
+
+export const getHeldHostingSubscriptions = () =>
+  api.get<{ data: HeldHostingSubscription[] }>('/hosting-accounts/held');
+
+export const retryHeldHostingSubscription = (id: string) =>
+  api.post(`/hosting-accounts/held/${id}/retry`);
+
 // ── Admin service management (Client Profile → Products/Services) ──────────────
 
 export interface ServiceListItem {

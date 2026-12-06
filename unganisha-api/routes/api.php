@@ -737,6 +737,8 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'tenant'])->group(function ()
         Route::delete('/servers/{server}/packages/{package}', [\App\Http\Controllers\ServerController::class, 'destroyPackage']);
     });
     Route::middleware('permission:hosting.read')->get('/hosting-accounts', [\App\Http\Controllers\HostingAccountController::class, 'index']);
+    Route::middleware('permission:hosting.read')->get('/hosting-accounts/held', [\App\Http\Controllers\HostingAccountController::class, 'held']);
+    Route::middleware('permission:hosting.create')->post('/hosting-accounts/held/{clientSubscription}/retry', [\App\Http\Controllers\HostingAccountController::class, 'retryHeld']);
     Route::middleware('permission:hosting.read')->get('/hosting-accounts/discover', [\App\Http\Controllers\HostingAccountController::class, 'discover']);
     Route::middleware('permission:hosting.read')->get('/hosting-accounts/subdomains', [\App\Http\Controllers\HostingAccountController::class, 'subdomains']);
     Route::middleware('permission:hosting.read')->get('/hosting-accounts/bandwidth-usage', [\App\Http\Controllers\HostingAccountController::class, 'bandwidthUsage']);

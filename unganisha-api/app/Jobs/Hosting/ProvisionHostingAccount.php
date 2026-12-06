@@ -20,6 +20,24 @@ class ProvisionHostingAccount extends BaseHostingJob
         $server  = $product?->server;
 
         if (!$sub || !$product || !$server || $product->provisioning_type !== 'whm_cpanel') {
+            // Previously a silent no-op — a subscription that got here (debited and
+            // dispatched by TenantWalletGateService::retryHeld()) but then failed
+            // this guard left no trace anywhere: no HostingAccount row (none created
+            // yet), no log line, nothing on any page. Exactly what happened to
+            // nyumbapp.co.tz on 2026-12-06 — charged, never provisioned, invisible
+            // until found by hand.
+            Log::warning('ProvisionHostingAccount: guard failed, nothing provisioned', [
+                'subscription_id' => $this->subscription->id,
+                'sub_loaded'      => (bool) $sub,
+                'product_loaded'  => (bool) $product,
+                'server_loaded'   => (bool) $server,
+                'provisioning_type' => $product?->provisioning_type,
+            ]);
+            if ($sub) {
+                $meta = $sub->metadata ?? [];
+                $meta['provision_failed'] = ['reason' => 'guard_failed', 'error' => 'Missing product/server, or wrong provisioning_type', 'at' => now()->toIso8601String()];
+                ClientSubscription::withoutGlobalScopes()->whereKey($sub->id)->update(['metadata' => $meta]);
+            }
             return;
         }
         if ($sub->hostingAccount()->exists()) {
