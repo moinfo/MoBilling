@@ -147,6 +147,8 @@ export const updateLinodeRecord = (id: string, rid: number, d: LinodeRecordPaylo
 
 export const mapLinodeResource = (id: string, d: { client_id: string | null; client_subscription_id?: string | null }) =>
   api.patch<{ data: LinodeResource; message: string }>(`/linode/resources/${id}/map`, d);
+export const linkLinodeDomain = (id: string, d: { client_id: string; registrar: 'tznic' | 'external'; expires_at?: string | null; notes?: string | null }) =>
+  api.post<{ data: LinodeResource; message: string }>(`/linode/domains/${id}/link-domain`, d);
 
 export const getLinodeBillingProducts = () => api.get<{ data: LinodeBillingProduct[] }>('/linode/billing-products');
 export const getLinodeClientSubscriptions = (clientId: string) => api.get<{ data: LinodeClientSub[] }>(`/linode/clients/${clientId}/subscriptions`);

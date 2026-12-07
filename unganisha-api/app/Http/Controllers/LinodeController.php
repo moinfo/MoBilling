@@ -6,6 +6,7 @@ use App\Exceptions\LinodeApiException;
 use App\Models\Client;
 use App\Models\ClientSubscription;
 use App\Models\Domain;
+use App\Models\DomainLog;
 use App\Models\LinodeAccount;
 use App\Models\LinodeAuditLog;
 use App\Models\LinodeResource;
@@ -17,6 +18,7 @@ use App\Services\Linode\LinodeService;
 use App\Services\Registrar\NameserverService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 /**
  * Tenant Linode integration. Every query goes through tenant-scoped models
@@ -734,6 +736,70 @@ class LinodeController extends Controller
         $this->audit($resource->account, 'resource.map', $resource->label, ['client_id' => $clientId, 'client_subscription_id' => $subId]);
 
         return response()->json(['data' => $this->resourceArray($resource->load(['account:id,label,last_synced_at', 'client:id,name'])), 'message' => 'Mapping saved.']);
+    }
+
+    /**
+     * A DNS-only Linode domain zone (no `domain_id`) has no row in the
+     * `domains` table at all, so it never appears on the Domains page and
+     * its client is invisible everywhere except here. Give it one — either
+     * link to an existing (unmanaged/renamed) Domain row, or create a bare
+     * bookkeeping one, same shape as DomainController::addExisting().
+     */
+    public function linkDomain(Request $request, LinodeResource $resource): JsonResponse
+    {
+        if ($resource->type !== 'domain') {
+            return response()->json(['message' => 'Not a domain resource.'], 422);
+        }
+        if ($resource->domain_id) {
+            return response()->json(['message' => 'Already linked to a domain record.'], 422);
+        }
+
+        $data = $request->validate([
+            'client_id'  => ['required', 'uuid', Rule::exists('clients', 'id')->where('tenant_id', $resource->tenant_id)],
+            'registrar'  => ['required', 'in:tznic,external'],
+            'expires_at' => 'nullable|date',
+            'notes'      => 'nullable|string|max:255',
+        ]);
+
+        $name = strtolower($resource->label);
+        $existing = Domain::withoutGlobalScopes()->where('tenant_id', $resource->tenant_id)
+            ->where('name', $name)->whereNotIn('status', ['cancelled', 'transferred_out'])->first();
+
+        if ($existing) {
+            $domain = $existing;
+        } else {
+            $isTznic = $data['registrar'] === 'tznic';
+            $domain = Domain::reviveOrCreate([
+                'tenant_id'            => $resource->tenant_id,
+                'client_id'            => $data['client_id'],
+                'registrar_account_id' => $isTznic ? app(\App\Services\Registrar\DomainRegistrarManager::class)->accountFor($resource->tenant_id)->id : null,
+                'name'                 => $name,
+                'status'               => 'active',
+                'auto_renew'           => false,
+                'expires_at'           => $data['expires_at'] ?? null,
+                'meta'                 => array_filter([
+                    'unmanaged'      => !$isTznic,
+                    'added_existing' => true,
+                    'external_notes' => $data['notes'] ?? null,
+                    'source'         => 'linode_dns_reconciliation',
+                ]),
+            ]);
+            DomainLog::create([
+                'tenant_id' => $resource->tenant_id,
+                'domain_id' => $domain->id,
+                'action'    => 'added_existing',
+                'request'   => ['by_user' => auth()->id(), 'registrar' => $data['registrar'], 'via' => 'linode_domain_gap'],
+                'status'    => 'success',
+            ]);
+        }
+
+        $resource->update(['domain_id' => $domain->id, 'client_id' => $resource->client_id ?: $data['client_id']]);
+        $this->audit($resource->account, 'resource.link_domain', $resource->label, ['domain_id' => $domain->id, 'client_id' => $data['client_id']]);
+
+        return response()->json([
+            'data'    => $this->resourceArray($resource->load(['account:id,label,last_synced_at', 'client:id,name'])),
+            'message' => "{$name} linked to the Domains page.",
+        ]);
     }
 
     // ── billing (server <-> subscription) ──

@@ -913,6 +913,7 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'tenant'])->group(function ()
         Route::post('/domains/{resource}/records', [\App\Http\Controllers\LinodeController::class, 'storeRecord']);
         Route::put('/domains/{resource}/records/{recordId}', [\App\Http\Controllers\LinodeController::class, 'updateRecord']);
         Route::patch('/resources/{resource}/map', [\App\Http\Controllers\LinodeController::class, 'map']);
+        Route::post('/domains/{resource}/link-domain', [\App\Http\Controllers\LinodeController::class, 'linkDomain']);
         Route::get('/billing-products', [\App\Http\Controllers\LinodeController::class, 'billingProducts']);
         Route::get('/clients/{client}/subscriptions', [\App\Http\Controllers\LinodeController::class, 'clientSubscriptions']);
         Route::post('/resources/{resource}/link-subscription', [\App\Http\Controllers\LinodeController::class, 'linkSubscription']);

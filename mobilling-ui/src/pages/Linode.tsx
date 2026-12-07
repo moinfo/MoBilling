@@ -14,7 +14,7 @@ import {
   getLinodeCosts, getLinodeAccounts, createLinodeAccount, updateLinodeAccount, deleteLinodeAccount, verifyLinodeAccount,
   syncLinodeAccount, getLinodeServers, getLinodeDomains, addLinodeDomain, setLinodeNameservers,
   checkLinodeNameservers, getLinodeRecords, addLinodeRecord, updateLinodeRecord,
-  mapLinodeResource, refreshLinodeDns, getLinodeBillingProducts, getLinodeClientSubscriptions, billLinodeServer, linkLinodeSubscription, unlinkLinodeSubscription, autoMapLinodeClients, DnsStatus, LinodeAccount, LinodeResource, AddDomainResult, DOMAIN_TTLS,
+  mapLinodeResource, linkLinodeDomain, refreshLinodeDns, getLinodeBillingProducts, getLinodeClientSubscriptions, billLinodeServer, linkLinodeSubscription, unlinkLinodeSubscription, autoMapLinodeClients, DnsStatus, LinodeAccount, LinodeResource, AddDomainResult, DOMAIN_TTLS,
   LINODE_NAMESERVERS, DnsRefreshBatch, PowerAction,
   getLinodeDomainRequests, approveLinodeDomainRequest, rejectLinodeDomainRequest,
 } from '../api/linode';
@@ -263,6 +263,49 @@ function MapModal({ resource, onClose }: { resource: LinodeResource; onClose: ()
   );
 }
 
+/**
+ * A domain that's only a DNS zone on Linode (no `our_domain`) has no row in
+ * the `domains` table — it's invisible on the main Domains page and its
+ * client is nowhere else in the system. This creates that bookkeeping row.
+ */
+function LinkDomainModal({ resource, onClose }: { resource: LinodeResource; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [search, setSearch] = useState('');
+  const found = useClientOptions(search);
+  const [clientId, setClientId] = useState<string | null>(resource.client_id ?? resource.suggested_client?.id ?? null);
+  const [pickedLabel, setPickedLabel] = useState<string | null>(resource.client_name ?? resource.suggested_client?.name ?? null);
+  const options = clientId && !found.some((o) => o.value === clientId) && pickedLabel ? [{ value: clientId, label: pickedLabel }, ...found] : found;
+  const [registrar, setRegistrar] = useState<'tznic' | 'external'>('external');
+  const [notes, setNotes] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const m = useMutation({
+    mutationFn: () => linkLinodeDomain(resource.id, { client_id: clientId!, registrar, notes: notes || undefined }),
+    onSuccess: (r) => {
+      notifications.show({ color: 'green', message: r.data.message });
+      qc.invalidateQueries({ queryKey: ['linode-domains'] });
+      qc.invalidateQueries({ queryKey: ['domains'] });
+      onClose();
+    },
+    onError: (e) => setError(errMsg(e)),
+  });
+  return (
+    <Modal opened onClose={onClose} title={`Add "${resource.label}" to the Domains page`}>
+      <Stack>
+        <Text size="sm" c="dimmed">This domain only exists as a DNS zone on Linode — it has never been recorded as a client's domain, so it doesn't show up on the Domains page.</Text>
+        {error && <Alert color="red">{error}</Alert>}
+        <Select label="Client" required data={options} value={clientId} onChange={(v) => { setClientId(v); setPickedLabel(options.find((o) => o.value === v)?.label ?? null); }} searchValue={search} onSearchChange={setSearch} filter={({ options }) => options} nothingFoundMessage="No client found" searchable clearable placeholder="Search name, email or phone" />
+        <Radio.Group label="Where is it registered?" value={registrar} onChange={(v) => setRegistrar(v as 'tznic' | 'external')}>
+          <Group mt={4}>
+            <Radio value="tznic" label="With us (TZNIC)" />
+            <Radio value="external" label="Elsewhere / unknown" />
+          </Group>
+        </Radio.Group>
+        <TextInput label="Notes (optional)" value={notes} onChange={(e) => setNotes(e.currentTarget.value)} placeholder="e.g. legacy WHMCS client, registrar unknown" />
+        <Button loading={m.isPending} disabled={!clientId} onClick={() => { setError(null); m.mutate(); }}>Add to Domains</Button>
+      </Stack>
+    </Modal>
+  );
+}
 
 const addMonths = (iso: string, m: number) => {
   const [y, mo, d] = iso.split('-').map(Number);
@@ -730,6 +773,7 @@ function DomainsTab({ canManage, serverFilter, setServerFilter }: { canManage: b
   const [adding, setAdding] = useState(false);
   const [recordsFor, setRecordsFor] = useState<LinodeResource | null>(null);
   const [mapFor, setMapFor] = useState<LinodeResource | null>(null);
+  const [linkFor, setLinkFor] = useState<LinodeResource | null>(null);
   const { data, isLoading, isError, error } = useQuery({ queryKey: ['linode-domains'], queryFn: getLinodeDomains });
   const allRows = data?.data?.data ?? [];
   const lastRefreshed = data?.data?.dns_last_refreshed ?? null;
@@ -794,6 +838,11 @@ function DomainsTab({ canManage, serverFilter, setServerFilter }: { canManage: b
                             onClick={() => { if (window.confirm(`Change the registry nameservers of ${d.label} to our DNS now?`)) setNs.mutate(d.id); }}>Set nameservers now</Button>
                         )}
                         {canManage && <ActionIcon variant="light" onClick={() => setMapFor(d)}><IconLink size={16} /></ActionIcon>}
+                        {canManage && !d.our_domain && (
+                          <Tooltip label="Not on the Domains page — add it">
+                            <Button size="xs" variant="light" color="orange" onClick={() => setLinkFor(d)}>Add to Domains</Button>
+                          </Tooltip>
+                        )}
                       </Group>
                     </Table.Td>
                   </Table.Tr>
@@ -808,6 +857,7 @@ function DomainsTab({ canManage, serverFilter, setServerFilter }: { canManage: b
       {adding && <AddDomainModal onClose={() => setAdding(false)} />}
       {recordsFor && <RecordsDrawer resource={recordsFor} canManage={canManage} onClose={() => setRecordsFor(null)} />}
       {mapFor && <MapModal resource={mapFor} onClose={() => setMapFor(null)} />}
+      {linkFor && <LinkDomainModal resource={linkFor} onClose={() => setLinkFor(null)} />}
     </Stack>
   );
 }
