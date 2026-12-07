@@ -308,6 +308,9 @@ export const syncDomain = (id: string) =>
 export const confirmManualRegistration = (id: string, data: { registered_at: string; expires_at: string }) =>
   api.post<{ data: DomainRecord; message: string }>(`/domains/${id}/confirm-manual`, data);
 
+export const confirmManualRenewal = (id: string, data: { expires_at: string }) =>
+  api.post<{ data: DomainRecord; message: string }>(`/domains/${id}/confirm-manual-renewal`, data);
+
 export interface DomainAuthInfoResult {
   auth_info?: string;
   generated?: boolean;

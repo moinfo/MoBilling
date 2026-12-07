@@ -14,7 +14,7 @@ import {
 } from '@tabler/icons-react';
 import {
   checkDomain, suggestDomains, getDomains, getDomainStats, getRegistrarCredit, getDomainLogs, orderDomain, renewDomain, retryDomain,
-  confirmManualRegistration,
+  confirmManualRegistration, confirmManualRenewal,
   getDomainAuthInfo, setDomainAutoRenew, describeDomainAction, addExistingDomain,
   createCreditTransfer, completeCreditTransfer, cancelCreditTransfer, RegistrarCredit, TransferEmail,
   DomainRecord, DomainCheckResult, DomainLogRow, DOMAIN_STATUS_COLORS,
@@ -106,6 +106,7 @@ export default function Domains() {
   const [logsFor, setLogsFor] = useState<DomainRecord | null>(null);
   const [renewFor, setRenewFor] = useState<DomainRecord | null>(null);
   const [confirmManualFor, setConfirmManualFor] = useState<DomainRecord | null>(null);
+  const [confirmRenewalFor, setConfirmRenewalFor] = useState<DomainRecord | null>(null);
   const [authInfoFor, setAuthInfoFor] = useState<{ domain: DomainRecord; code: string | null; sentInfo?: { message: string; hint: string | null } } | null>(null);
   const [registryGapOpen, setRegistryGapOpen] = useState(false);
   const [wizardExisting, setWizardExisting] = useState<{ expiresAt?: string | null } | undefined>(undefined);
@@ -512,6 +513,10 @@ export default function Domains() {
                           <Tooltip label={d.meta?.registrar === 'namecom' ? 'Invoice paid - register it at Name.com (red button), or mark it registered if you did it elsewhere' : 'Invoice paid — no registrar integration for this TLD, register it yourself then mark it here'}>
                             <Badge size="sm" color="orange" variant="light">Awaiting Registration</Badge>
                           </Tooltip>
+                        ) : d.meta?.pending_manual_renewal ? (
+                          <Tooltip label="Renewal invoice paid — no registrar integration for this TLD, renew it yourself at the registrar then mark it here">
+                            <Badge size="sm" color="orange" variant="light">Awaiting Renewal</Badge>
+                          </Tooltip>
                         ) : (
                           <Badge size="sm" color={DOMAIN_STATUS_COLORS[d.status]} variant="light">
                             {d.status}
@@ -537,6 +542,13 @@ export default function Domains() {
                           {can('domains.create') && d.meta?.awaiting_manual_registration && (
                             <Tooltip label="Mark as registered (enter the real dates from your registrar)">
                               <ActionIcon variant="light" color="teal" onClick={() => setConfirmManualFor(d)}>
+                                <IconWorldCheck size={15} />
+                              </ActionIcon>
+                            </Tooltip>
+                          )}
+                          {can('domains.renew') && d.meta?.pending_manual_renewal && (
+                            <Tooltip label="Mark as renewed (enter the new expiry date from your registrar)">
+                              <ActionIcon variant="light" color="teal" onClick={() => setConfirmRenewalFor(d)}>
                                 <IconWorldCheck size={15} />
                               </ActionIcon>
                             </Tooltip>
@@ -607,6 +619,8 @@ export default function Domains() {
       <RenewModal domain={renewFor} onClose={() => setRenewFor(null)} />
 
       <ConfirmManualModal domain={confirmManualFor} onClose={() => setConfirmManualFor(null)} />
+
+      <ConfirmManualRenewalModal domain={confirmRenewalFor} onClose={() => setConfirmRenewalFor(null)} />
 
       <Drawer opened={!!logsFor} onClose={() => setLogsFor(null)}
         title={<Text fw={700}>{logsFor?.name ?? ''}</Text>} position="right" size="md">
@@ -1105,6 +1119,43 @@ function ConfirmManualModal({ domain, onClose }: { domain: DomainRecord | null; 
           <Button variant="default" onClick={onClose}>Cancel</Button>
           <Button color="teal" disabled={!registeredAt || !expiresAt} loading={mutation.isPending} onClick={() => mutation.mutate()}>
             Mark as Registered
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
+  );
+}
+
+function ConfirmManualRenewalModal({ domain, onClose }: { domain: DomainRecord | null; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [expiresAt, setExpiresAt] = useState<Date | null>(null);
+
+  const mutation = useMutation({
+    mutationFn: () => confirmManualRenewal(domain!.id, {
+      expires_at: dayjs(expiresAt).format('YYYY-MM-DD'),
+    }),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['domains'] });
+      notifications.show({ title: 'Domain renewed', message: res.data.message, color: 'green' });
+      onClose();
+    },
+    onError: (e: any) => notifications.show({
+      message: e?.response?.data?.message ?? 'Could not confirm renewal.', color: 'red',
+    }),
+  });
+
+  return (
+    <Modal opened={!!domain} onClose={onClose} title={`Mark ${domain?.name} as renewed`} centered>
+      <Stack>
+        <Text size="xs" c="dimmed">
+          No registrar integration exists for this TLD — the renewal invoice is paid, so this just records
+          the new expiry date after you renewed it yourself at your registrar.
+        </Text>
+        <DateInput label="New expiry date" required value={expiresAt} onChange={(v) => setExpiresAt(v as unknown as Date)} />
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onClose}>Cancel</Button>
+          <Button color="teal" disabled={!expiresAt} loading={mutation.isPending} onClick={() => mutation.mutate()}>
+            Mark as Renewed
           </Button>
         </Group>
       </Stack>

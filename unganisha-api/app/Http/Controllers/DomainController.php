@@ -938,6 +938,46 @@ class DomainController extends Controller
     }
 
     /**
+     * Staff confirms they've completed a RENEWAL themselves at the gTLD's
+     * actual registrar (DocumentObserver flags this instead of dispatching
+     * RenewDomainJob, since no driver exists for this TLD). Unlike
+     * confirmManual() the domain is already registered — only expires_at
+     * (and status, if it had lapsed to 'expired') needs updating.
+     */
+    public function confirmManualRenewal(Request $request, Domain $domain)
+    {
+        if (!($domain->meta['pending_manual_renewal'] ?? false)) {
+            return response()->json(['message' => 'This domain has no manual renewal pending.'], 422);
+        }
+
+        $data = $request->validate([
+            'expires_at' => 'required|date|after:today',
+        ]);
+
+        $meta = $domain->meta ?? [];
+        unset($meta['pending_manual_renewal']);
+
+        $domain->update([
+            'status'     => 'active',
+            'expires_at' => $data['expires_at'],
+            'meta'       => $meta,
+        ]);
+
+        DomainLog::create([
+            'tenant_id' => $domain->tenant_id,
+            'domain_id' => $domain->id,
+            'action'    => 'manual_renew_confirmed',
+            'request'   => ['by_user' => auth()->id(), 'expires_at' => $data['expires_at']],
+            'status'    => 'success',
+        ]);
+
+        return response()->json([
+            'data'    => $domain->fresh()->load('client:id,name'),
+            'message' => "{$domain->name} marked as renewed.",
+        ]);
+    }
+
+    /**
      * Reveal the transfer auth-info code — audited. If none is stored (the
      * common case for .tz domains — the registry doesn't hand it back on a
      * plain info query), staff can generate a fresh one: EPP UPDATE lets the
