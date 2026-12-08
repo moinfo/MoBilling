@@ -22,6 +22,7 @@ class MikrotikRouterResource extends JsonResource
             'use_tls'           => (bool) $this->use_tls,
             'payment_mode'      => $this->payment_mode,
             'is_active'         => (bool) $this->is_active,
+            'alert_on_status_change' => (bool) $this->alert_on_status_change,
             'last_tested_at'    => $this->last_tested_at,
             'last_test_status'  => $this->last_test_status,
             'last_test_message' => $this->last_test_message,

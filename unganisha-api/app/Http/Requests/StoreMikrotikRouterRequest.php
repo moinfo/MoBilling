@@ -29,6 +29,7 @@ class StoreMikrotikRouterRequest extends FormRequest
             'use_tls'      => 'sometimes|boolean',
             'payment_mode' => 'sometimes|in:self_managed,platform_collected',
             'is_active'    => 'sometimes|boolean',
+            'alert_on_status_change' => 'sometimes|boolean',
         ];
     }
 }

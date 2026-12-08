@@ -66,6 +66,10 @@ class CheckWifiRouterHealth extends Command
 
     private function alertTenant(MikrotikRouter $router, bool $isOnline, string $detail): void
     {
+        if (!$router->alert_on_status_change) {
+            return;
+        }
+
         $admins = User::withoutGlobalScopes()
             ->where('tenant_id', $router->tenant_id)
             ->where('role', 'admin')

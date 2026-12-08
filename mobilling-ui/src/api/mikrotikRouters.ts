@@ -15,6 +15,7 @@ export interface MikrotikRouter {
   use_tls: boolean;
   payment_mode: WifiPaymentMode;
   is_active: boolean;
+  alert_on_status_change: boolean;
   last_tested_at: string | null;
   last_test_status: string | null;
   last_test_message: string | null;
@@ -32,6 +33,7 @@ export interface MikrotikRouterPayload {
   use_tls?: boolean;
   payment_mode?: WifiPaymentMode;
   is_active?: boolean;
+  alert_on_status_change?: boolean;
 }
 
 export const getMikrotikRouters = (params?: { search?: string; page?: number; per_page?: number }) =>

@@ -53,7 +53,7 @@ export default function WifiRouters() {
   const form = useForm({
     initialValues: {
       name: '', client_id: null as string | null, host: '', local_login_host: '', api_port: 8728, username: '', password: '', use_tls: false,
-      payment_mode: 'self_managed', is_active: true,
+      payment_mode: 'self_managed', is_active: true, alert_on_status_change: true,
     },
     validate: {
       name: (v) => (v.trim().length > 0 ? null : 'Required'),
@@ -66,12 +66,12 @@ export default function WifiRouters() {
   const closeForm = () => { setFormOpen(false); setEditing(null); form.reset(); };
   const openCreate = () => {
     setEditing(null);
-    form.setValues({ name: '', client_id: null, host: '', local_login_host: '', api_port: 8728, username: '', password: '', use_tls: false, payment_mode: 'self_managed', is_active: true });
+    form.setValues({ name: '', client_id: null, host: '', local_login_host: '', api_port: 8728, username: '', password: '', use_tls: false, payment_mode: 'self_managed', is_active: true, alert_on_status_change: true });
     setFormOpen(true);
   };
   const openEdit = (r: MikrotikRouter) => {
     setEditing(r);
-    form.setValues({ name: r.name, client_id: r.client_id, host: r.host, local_login_host: r.local_login_host ?? '', api_port: r.api_port, username: r.username, password: '', use_tls: r.use_tls, payment_mode: r.payment_mode, is_active: r.is_active });
+    form.setValues({ name: r.name, client_id: r.client_id, host: r.host, local_login_host: r.local_login_host ?? '', api_port: r.api_port, username: r.username, password: '', use_tls: r.use_tls, payment_mode: r.payment_mode, is_active: r.is_active, alert_on_status_change: r.alert_on_status_change });
     setFormOpen(true);
   };
 
@@ -235,6 +235,8 @@ export default function WifiRouters() {
             <Switch label="Use TLS (API-SSL, port 8729)" {...form.getInputProps('use_tls', { type: 'checkbox' })} />
             <Select label="Payment Mode" data={PAYMENT_MODE_OPTIONS} {...form.getInputProps('payment_mode')} />
             <Switch label="Active" {...form.getInputProps('is_active', { type: 'checkbox' })} />
+            <Switch label="Alert admins by SMS/WhatsApp when this router goes offline or comes back"
+              {...form.getInputProps('alert_on_status_change', { type: 'checkbox' })} />
             <Group justify="flex-end">
               <Button variant="default" onClick={closeForm}>Cancel</Button>
               <Button type="submit" loading={createMutation.isPending || updateMutation.isPending}>
