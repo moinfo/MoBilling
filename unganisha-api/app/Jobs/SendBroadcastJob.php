@@ -11,6 +11,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
 
 /**
  * Does the actual per-recipient sending for a Broadcast. Runs on a real
@@ -94,7 +95,15 @@ class SendBroadcastJob implements ShouldQueue
             ]);
 
             try {
-                $notifiable->notify($notification);
+                // Not $notifiable->notify() — BroadcastNotification implements
+                // ShouldQueue, so a plain ->notify() re-queues it even under
+                // QUEUE_CONNECTION=sync, and Laravel then serializes $notifiable
+                // as a ModelIdentifier by primary key. A "MoSMS contacts" recipient
+                // is an unsaved Client (no id), so that identifier restores to an
+                // EMPTY collection with no exception at all — the notification
+                // silently sends to nobody, yet this loop still records it as
+                // sent. sendNow() delivers inline, skipping that round-trip.
+                Notification::sendNow($notifiable, $notification);
                 $sent[] = $recipient;
             } catch (\Throwable $e) {
                 $failed[] = $recipient + ['reason' => $e->getMessage()];
