@@ -77,6 +77,12 @@ class BroadcastNotification extends Notification implements ShouldQueue
             ];
         }
 
-        return $this->broadcast->whatsapp_body;
+        return [
+            'template' => 'custom_message_link',
+            'parameters' => [$this->broadcast->whatsapp_body],
+            'language' => 'sw',
+            // If the link template isn't approved/available, still send the words.
+            'fallback' => $this->broadcast->whatsapp_body,
+        ];
     }
 }
