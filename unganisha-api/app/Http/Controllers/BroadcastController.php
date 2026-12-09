@@ -8,6 +8,7 @@ use App\Models\Client;
 use App\Services\MosmsService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Notification;
 
 class BroadcastController extends Controller
 {
@@ -115,7 +116,12 @@ class BroadcastController extends Controller
         ]);
 
         try {
-            $notifiable->notify(new \App\Notifications\BroadcastNotification($broadcast, $tenant));
+            // BroadcastNotification implements ShouldQueue, so a plain ->notify()
+            // would serialize it as a queued job even on QUEUE_CONNECTION=sync —
+            // SerializesModels then tries to re-fetch $broadcast/$notifiable by id
+            // on "unserialize", which fails because neither was ever saved.
+            // sendNow() delivers it inline instead, skipping that round-trip.
+            Notification::sendNow($notifiable, new \App\Notifications\BroadcastNotification($broadcast, $tenant));
         } catch (\Throwable $e) {
             return response()->json(['message' => 'Test send failed: ' . $e->getMessage()], 422);
         }
