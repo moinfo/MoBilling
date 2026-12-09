@@ -688,6 +688,7 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'tenant'])->group(function ()
         Route::get('/broadcasts', [BroadcastController::class, 'index']);
         Route::get('/broadcasts/mosms-contacts', [BroadcastController::class, 'mosmsContacts']);
         Route::post('/broadcasts/preview', [BroadcastController::class, 'preview']);
+        Route::post('/broadcasts/test', [BroadcastController::class, 'sendTest']);
         Route::post('/broadcasts', [BroadcastController::class, 'send']);
         Route::get('/broadcasts/{broadcast}/recipients', [BroadcastController::class, 'recipients']);
         Route::get('/broadcasts/{broadcast}/delivery-report', [BroadcastController::class, 'deliveryReport']);

@@ -3,15 +3,15 @@ import { useNavigate } from 'react-router-dom';
 import {
   Title, Group, Paper, Stack, SegmentedControl, TextInput, Textarea,
   MultiSelect, Button, Table, Badge, Text, Pagination, Loader, Select, Alert,
-  ActionIcon, Tooltip, Drawer, FileInput, Image,
+  ActionIcon, Tooltip, Drawer, FileInput, Image, Modal,
 } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import { notifications } from '@mantine/notifications';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { IconSend, IconBrandWhatsapp, IconEye, IconRepeat, IconInfoCircle, IconPhoto, IconChartBar } from '@tabler/icons-react';
+import { IconSend, IconBrandWhatsapp, IconEye, IconRepeat, IconInfoCircle, IconPhoto, IconChartBar, IconFlask } from '@tabler/icons-react';
 import {
-  getBroadcasts, sendBroadcast, getBroadcastRecipients, resendFailedBroadcast, previewBroadcast, getMosmsContacts,
-  type Broadcast as BroadcastType, type SendBroadcastPayload, type BroadcastRecipient,
+  getBroadcasts, sendBroadcast, sendTestBroadcast, getBroadcastRecipients, resendFailedBroadcast, previewBroadcast, getMosmsContacts,
+  type Broadcast as BroadcastType, type SendBroadcastPayload, type SendTestBroadcastPayload, type BroadcastRecipient,
   type BroadcastPreviewResponse, type BroadcastSource,
 } from '../api/broadcasts';
 import { getClients } from '../api/clients';
@@ -137,6 +137,24 @@ export default function Broadcast() {
     onError: (err: any) => {
       notifications.show({
         title: 'Could not load recipients',
+        message: err.response?.data?.message || 'Something went wrong',
+        color: 'red',
+      });
+    },
+  });
+
+  const [testModalOpen, setTestModalOpen] = useState(false);
+  const [testEmail, setTestEmail] = useState('');
+  const [testPhone, setTestPhone] = useState('');
+  const testMutation = useMutation({
+    mutationFn: (data: SendTestBroadcastPayload) => sendTestBroadcast(data),
+    onSuccess: (res) => {
+      notifications.show({ title: 'Test sent', message: res.data.message, color: 'teal' });
+      setTestModalOpen(false);
+    },
+    onError: (err: any) => {
+      notifications.show({
+        title: 'Test send failed',
         message: err.response?.data?.message || 'Something went wrong',
         color: 'red',
       });
@@ -429,6 +447,14 @@ export default function Broadcast() {
                 Preview recipients
               </Button>
               <Button
+                variant="light"
+                color="grape"
+                leftSection={<IconFlask size={16} />}
+                onClick={() => setTestModalOpen(true)}
+              >
+                Send test
+              </Button>
+              <Button
                 type="submit"
                 leftSection={<IconSend size={16} />}
                 loading={mutation.isPending}
@@ -439,6 +465,63 @@ export default function Broadcast() {
           </Stack>
         </form>
       </Paper>
+
+      <Modal
+        opened={testModalOpen}
+        onClose={() => setTestModalOpen(false)}
+        title={<Text fw={700}>Send a test message</Text>}
+      >
+        <Stack>
+          <Text size="sm" c="dimmed">
+            Sends the exact content above to just this phone/email — doesn't touch your client list
+            and won't show up in History below. It's a real message, so it does spend 1 real
+            SMS/WhatsApp credit per channel tested.
+          </Text>
+          {showEmail && (
+            <TextInput
+              label="Test email"
+              placeholder="e.g. you@example.com"
+              value={testEmail}
+              onChange={(e) => setTestEmail(e.currentTarget.value)}
+            />
+          )}
+          {(showSms || showWhatsapp) && (
+            <TextInput
+              label="Test phone"
+              placeholder="e.g. 0712345678"
+              value={testPhone}
+              onChange={(e) => setTestPhone(e.currentTarget.value)}
+            />
+          )}
+          <Group justify="flex-end">
+            <Button variant="default" onClick={() => setTestModalOpen(false)}>Cancel</Button>
+            <Button
+              leftSection={<IconFlask size={16} />}
+              loading={testMutation.isPending}
+              onClick={() => {
+                const payload: SendTestBroadcastPayload = { channel: form.values.channel };
+                if (showEmail) {
+                  payload.subject = form.values.subject;
+                  payload.body = form.values.body;
+                  payload.test_email = testEmail;
+                }
+                if (showSms) {
+                  payload.sms_body = form.values.sms_body;
+                  payload.test_phone = testPhone;
+                }
+                if (showWhatsapp) {
+                  payload.whatsapp_body = form.values.whatsapp_body;
+                  payload.whatsapp_image = form.values.whatsapp_image;
+                  payload.test_phone = testPhone;
+                }
+                testMutation.mutate(payload);
+              }}
+            >
+              Send test
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
 
       {/* History */}
       <Paper shadow="xs" p="md" withBorder>

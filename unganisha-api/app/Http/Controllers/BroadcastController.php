@@ -66,6 +66,65 @@ class BroadcastController extends Controller
         ]);
     }
 
+    /**
+     * Sends the exact content being composed to a single phone/email only —
+     * no Broadcast row, no History entry, no client list involved. Lets
+     * staff see exactly what a real recipient gets (SMS length, WhatsApp
+     * template rendering, email formatting) before committing to the real
+     * send. Still a real message through MoSMS, so it does spend 1 real
+     * SMS/WhatsApp credit per channel tested.
+     */
+    public function sendTest(Request $request)
+    {
+        $request->validate([
+            'channel'    => 'required|in:email,sms,whatsapp,both',
+            'subject'    => 'required_if:channel,email,both|nullable|string|max:255',
+            'body'       => 'required_if:channel,email,both|nullable|string',
+            'sms_body'   => 'required_if:channel,sms,both|nullable|string|max:160',
+            'whatsapp_body' => 'required_if:channel,whatsapp|nullable|string|max:4096',
+            'whatsapp_image' => 'nullable|image|mimes:jpeg,png,webp|max:2048',
+            'test_email' => ['nullable', 'email', 'required_if:channel,email,both'],
+            'test_phone' => ['nullable', 'string', 'required_if:channel,sms,whatsapp,both'],
+        ]);
+
+        $tenant = \App\Models\Tenant::withoutGlobalScopes()->find($request->user()->tenant_id);
+
+        $imagePath = null;
+        if ($request->hasFile('whatsapp_image')) {
+            $imagePath = $request->file('whatsapp_image')->store('whatsapp-posters', 'public');
+        }
+
+        $broadcast = new Broadcast([
+            'tenant_id'           => $tenant->id,
+            'channel'             => $request->channel,
+            'subject'             => $request->subject,
+            'body'                => $request->body,
+            'sms_body'            => $request->sms_body,
+            'whatsapp_body'       => $request->whatsapp_body,
+            'whatsapp_image_path' => $imagePath,
+        ]);
+
+        // Unsaved, exactly like SendBroadcastJob does for non-Client
+        // recipients (e.g. MoSMS contacts) — the notification channels only
+        // ever read name/phone/email/tenant off it, never require a row.
+        $notifiable = new Client([
+            'tenant_id' => $tenant->id,
+            'name'      => 'Test',
+            'phone'     => $request->test_phone,
+            'email'     => $request->test_email,
+        ]);
+
+        try {
+            $notifiable->notify(new \App\Notifications\BroadcastNotification($broadcast, $tenant));
+        } catch (\Throwable $e) {
+            return response()->json(['message' => 'Test send failed: ' . $e->getMessage()], 422);
+        }
+
+        return response()->json([
+            'message' => 'Test sent to ' . ($request->test_phone ?: $request->test_email) . '.',
+        ]);
+    }
+
     public function send(Request $request)
     {
         $request->validate([

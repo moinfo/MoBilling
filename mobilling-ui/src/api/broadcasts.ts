@@ -82,6 +82,35 @@ export const sendBroadcast = (data: SendBroadcastPayload) => {
   return api.post('/broadcasts', form, { headers: { 'Content-Type': 'multipart/form-data' } });
 };
 
+export interface SendTestBroadcastPayload {
+  channel: 'email' | 'sms' | 'whatsapp' | 'both';
+  subject?: string;
+  body?: string;
+  sms_body?: string;
+  whatsapp_body?: string;
+  whatsapp_image?: File | null;
+  test_email?: string;
+  test_phone?: string;
+}
+
+export const sendTestBroadcast = (data: SendTestBroadcastPayload) => {
+  if (!data.whatsapp_image) {
+    return api.post<{ message: string }>('/broadcasts/test', data);
+  }
+
+  const form = new FormData();
+  form.append('channel', data.channel);
+  if (data.subject) form.append('subject', data.subject);
+  if (data.body) form.append('body', data.body);
+  if (data.sms_body) form.append('sms_body', data.sms_body);
+  if (data.whatsapp_body) form.append('whatsapp_body', data.whatsapp_body);
+  form.append('whatsapp_image', data.whatsapp_image);
+  if (data.test_email) form.append('test_email', data.test_email);
+  if (data.test_phone) form.append('test_phone', data.test_phone);
+
+  return api.post<{ message: string }>('/broadcasts/test', form, { headers: { 'Content-Type': 'multipart/form-data' } });
+};
+
 export const getBroadcastRecipients = (id: string, status: 'sent' | 'failed') =>
   api.get<{ data: BroadcastRecipient[] }>(`/broadcasts/${id}/recipients`, { params: { status } });
 
