@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   Stack, Group, Paper, Text, Title, Button, Table, Badge, SimpleGrid, Loader,
@@ -9,9 +10,12 @@ import { getBroadcastDeliveryReport } from '../api/broadcasts';
 import StatCard from '../components/Reports/StatCard';
 import { formatDate } from '../utils/formatDate';
 
+type DeliveryFilter = 'all' | 'delivered' | 'delivery_failed' | 'pending';
+
 export default function BroadcastDeliveryReport() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const [filter, setFilter] = useState<DeliveryFilter>('all');
 
   const { data, isLoading } = useQuery({
     queryKey: ['broadcast-delivery-report', id],
@@ -20,6 +24,15 @@ export default function BroadcastDeliveryReport() {
   });
 
   const r = data?.data;
+
+  const toggleFilter = (f: DeliveryFilter) => setFilter((current) => (current === f ? 'all' : f));
+
+  const filteredMessages = r?.messages.filter((m) => {
+    if (filter === 'delivered') return m.delivery_status === 'delivered' || m.delivery_status === 'read';
+    if (filter === 'delivery_failed') return m.delivery_status === 'failed';
+    if (filter === 'pending') return m.status === 'sent' && !m.delivery_status;
+    return true;
+  }) ?? [];
 
   return (
     <Stack gap="lg">
@@ -55,11 +68,33 @@ export default function BroadcastDeliveryReport() {
           ) : (
             <>
               <SimpleGrid cols={{ base: 2, md: 4 }}>
-                <StatCard label="Total" value={r.summary.total} icon={<IconMail size={24} />} color="blue" />
-                <StatCard label="Delivered" value={r.summary.delivered} icon={<IconCheck size={24} />} color="teal" />
-                <StatCard label="Delivery Failed" value={r.summary.delivery_failed} icon={<IconX size={24} />} color="red" />
-                <StatCard label="Pending" value={r.summary.delivery_pending} icon={<IconClock size={24} />} color="gray" />
+                <StatCard
+                  label="Total" value={r.summary.total} icon={<IconMail size={24} />} color="blue"
+                  onClick={() => setFilter('all')} active={filter === 'all'}
+                />
+                <StatCard
+                  label="Delivered" value={r.summary.delivered} icon={<IconCheck size={24} />} color="teal"
+                  onClick={() => toggleFilter('delivered')} active={filter === 'delivered'}
+                />
+                <StatCard
+                  label="Delivery Failed" value={r.summary.delivery_failed} icon={<IconX size={24} />} color="red"
+                  onClick={() => toggleFilter('delivery_failed')} active={filter === 'delivery_failed'}
+                />
+                <StatCard
+                  label="Pending" value={r.summary.delivery_pending} icon={<IconClock size={24} />} color="gray"
+                  onClick={() => toggleFilter('pending')} active={filter === 'pending'}
+                />
               </SimpleGrid>
+
+              {filter !== 'all' && (
+                <Text size="sm" c="dimmed">
+                  Showing {filteredMessages.length} of {r.summary.total} — filtered by{' '}
+                  {filter === 'delivered' ? 'Delivered' : filter === 'delivery_failed' ? 'Delivery Failed' : 'Pending'}.{' '}
+                  <Text component="span" c="blue" style={{ cursor: 'pointer' }} onClick={() => setFilter('all')}>
+                    Clear filter
+                  </Text>
+                </Text>
+              )}
 
               <Paper withBorder p="md">
                 <Table.ScrollContainer minWidth={700}>
@@ -75,7 +110,7 @@ export default function BroadcastDeliveryReport() {
                       </Table.Tr>
                     </Table.Thead>
                     <Table.Tbody>
-                      {r.messages.map((m, idx) => (
+                      {filteredMessages.map((m, idx) => (
                         <Table.Tr key={m.id}>
                           <Table.Td>{idx + 1}</Table.Td>
                           <Table.Td>{m.recipient}</Table.Td>

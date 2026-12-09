@@ -7,11 +7,23 @@ interface Props {
   icon: ReactNode;
   color?: string;
   subtitle?: string;
+  onClick?: () => void;
+  active?: boolean;
 }
 
-export default function StatCard({ label, value, icon, color = 'blue', subtitle }: Props) {
+export default function StatCard({ label, value, icon, color = 'blue', subtitle, onClick, active }: Props) {
   return (
-    <Paper withBorder p="md" radius="md">
+    <Paper
+      withBorder
+      p="md"
+      radius="md"
+      onClick={onClick}
+      style={onClick ? {
+        cursor: 'pointer',
+        borderColor: active ? `var(--mantine-color-${color}-6)` : undefined,
+        borderWidth: active ? 2 : undefined,
+      } : undefined}
+    >
       <Group justify="space-between" wrap="nowrap">
         <div>
           <Text size="xs" c="dimmed" tt="uppercase" fw={700}>{label}</Text>
