@@ -264,6 +264,7 @@ class BroadcastController extends Controller
                 'api_failed' => $logs->where('status', 'failed')->count(),
                 'delivery_tracked' => $tracked,
                 'delivered' => $logs->whereIn('delivery_status', ['delivered', 'read'])->count(),
+                'read' => $logs->where('delivery_status', 'read')->count(),
                 'delivery_failed' => $logs->where('delivery_status', 'failed')->count(),
                 'delivery_pending' => $logs->where('status', 'sent')->whereNull('delivery_status')->count(),
             ],

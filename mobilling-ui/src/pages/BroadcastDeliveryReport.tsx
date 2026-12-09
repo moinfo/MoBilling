@@ -5,12 +5,12 @@ import {
   Alert,
 } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
-import { IconArrowLeft, IconMail, IconCheck, IconX, IconClock, IconInfoCircle } from '@tabler/icons-react';
+import { IconArrowLeft, IconMail, IconCheck, IconX, IconClock, IconInfoCircle, IconEye } from '@tabler/icons-react';
 import { getBroadcastDeliveryReport } from '../api/broadcasts';
 import StatCard from '../components/Reports/StatCard';
 import { formatDate } from '../utils/formatDate';
 
-type DeliveryFilter = 'all' | 'delivered' | 'delivery_failed' | 'pending';
+type DeliveryFilter = 'all' | 'delivered' | 'read' | 'delivery_failed' | 'pending';
 
 export default function BroadcastDeliveryReport() {
   const { id } = useParams<{ id: string }>();
@@ -29,6 +29,7 @@ export default function BroadcastDeliveryReport() {
 
   const filteredMessages = r?.messages.filter((m) => {
     if (filter === 'delivered') return m.delivery_status === 'delivered' || m.delivery_status === 'read';
+    if (filter === 'read') return m.delivery_status === 'read';
     if (filter === 'delivery_failed') return m.delivery_status === 'failed';
     if (filter === 'pending') return m.status === 'sent' && !m.delivery_status;
     return true;
@@ -67,7 +68,7 @@ export default function BroadcastDeliveryReport() {
             </Alert>
           ) : (
             <>
-              <SimpleGrid cols={{ base: 2, md: 4 }}>
+              <SimpleGrid cols={{ base: 2, md: 5 }}>
                 <StatCard
                   label="Total" value={r.summary.total} icon={<IconMail size={24} />} color="blue"
                   onClick={() => setFilter('all')} active={filter === 'all'}
@@ -75,6 +76,10 @@ export default function BroadcastDeliveryReport() {
                 <StatCard
                   label="Delivered" value={r.summary.delivered} icon={<IconCheck size={24} />} color="teal"
                   onClick={() => toggleFilter('delivered')} active={filter === 'delivered'}
+                />
+                <StatCard
+                  label="Read" value={r.summary.read} icon={<IconEye size={24} />} color="indigo"
+                  onClick={() => toggleFilter('read')} active={filter === 'read'}
                 />
                 <StatCard
                   label="Delivery Failed" value={r.summary.delivery_failed} icon={<IconX size={24} />} color="red"
@@ -89,7 +94,7 @@ export default function BroadcastDeliveryReport() {
               {filter !== 'all' && (
                 <Text size="sm" c="dimmed">
                   Showing {filteredMessages.length} of {r.summary.total} — filtered by{' '}
-                  {filter === 'delivered' ? 'Delivered' : filter === 'delivery_failed' ? 'Delivery Failed' : 'Pending'}.{' '}
+                  {filter === 'delivered' ? 'Delivered' : filter === 'read' ? 'Read' : filter === 'delivery_failed' ? 'Delivery Failed' : 'Pending'}.{' '}
                   <Text component="span" c="blue" style={{ cursor: 'pointer' }} onClick={() => setFilter('all')}>
                     Clear filter
                   </Text>

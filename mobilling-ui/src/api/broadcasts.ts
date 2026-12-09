@@ -142,6 +142,7 @@ export interface BroadcastDeliveryReport {
     api_failed: number;
     delivery_tracked: number;
     delivered: number;
+    read: number;
     delivery_failed: number;
     delivery_pending: number;
   };
