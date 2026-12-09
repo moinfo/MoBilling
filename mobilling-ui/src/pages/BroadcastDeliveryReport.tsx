@@ -9,6 +9,7 @@ import { IconArrowLeft, IconMail, IconCheck, IconX, IconClock, IconInfoCircle, I
 import { getBroadcastDeliveryReport } from '../api/broadcasts';
 import StatCard from '../components/Reports/StatCard';
 import { formatDate } from '../utils/formatDate';
+import { formatPhoneDisplay } from '../utils/formatPhone';
 
 type DeliveryFilter = 'all' | 'delivered' | 'read' | 'delivery_failed' | 'pending';
 
@@ -118,7 +119,7 @@ export default function BroadcastDeliveryReport() {
                       {filteredMessages.map((m, idx) => (
                         <Table.Tr key={m.id}>
                           <Table.Td>{idx + 1}</Table.Td>
-                          <Table.Td>{m.recipient}</Table.Td>
+                          <Table.Td>{formatPhoneDisplay(m.recipient)}</Table.Td>
                           <Table.Td>{m.client_name || '-'}</Table.Td>
                           <Table.Td>
                             <Badge color={m.status === 'sent' ? 'green' : 'red'} variant="light" tt="capitalize">

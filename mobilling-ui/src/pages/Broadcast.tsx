@@ -18,6 +18,7 @@ import { getClients } from '../api/clients';
 import { getMosmsStatus } from '../api/settings';
 import { formatDate } from '../utils/formatDate';
 import { countSmsSegments } from '../utils/smsSegments';
+import { formatPhoneDisplay } from '../utils/formatPhone';
 
 const TEMPLATES: Record<string, { subject: string; body: string; sms_body: string; whatsapp_body: string }> = {
   maintenance: {
@@ -660,7 +661,7 @@ export default function Broadcast() {
             {viewedRecipients.map((r) => (
               <Paper key={r.id} withBorder p="xs" radius="sm">
                 <Text size="sm" fw={500}>{r.name}</Text>
-                <Text size="xs" c="dimmed">{[r.phone, r.email].filter(Boolean).join(' · ') || '—'}</Text>
+                <Text size="xs" c="dimmed">{[r.phone ? formatPhoneDisplay(r.phone) : null, r.email].filter(Boolean).join(' · ') || '—'}</Text>
                 {r.reason && (
                   <Text size="xs" c="red" mt={4}>{r.reason}</Text>
                 )}
@@ -717,7 +718,7 @@ export default function Broadcast() {
               preview.recipients.map((r) => (
                 <Paper key={r.id} withBorder p="xs" radius="sm">
                   <Text size="sm" fw={500}>{r.name}</Text>
-                  <Text size="xs" c="dimmed">{[r.phone, r.email].filter(Boolean).join(' · ') || '—'}</Text>
+                  <Text size="xs" c="dimmed">{[r.phone ? formatPhoneDisplay(r.phone) : null, r.email].filter(Boolean).join(' · ') || '—'}</Text>
                 </Paper>
               ))
             )}
