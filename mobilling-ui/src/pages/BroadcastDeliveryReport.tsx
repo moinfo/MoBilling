@@ -66,6 +66,7 @@ export default function BroadcastDeliveryReport() {
                   <Table striped highlightOnHover>
                     <Table.Thead>
                       <Table.Tr>
+                        <Table.Th>#</Table.Th>
                         <Table.Th>Recipient</Table.Th>
                         <Table.Th>Client</Table.Th>
                         <Table.Th>Sent</Table.Th>
@@ -74,8 +75,9 @@ export default function BroadcastDeliveryReport() {
                       </Table.Tr>
                     </Table.Thead>
                     <Table.Tbody>
-                      {r.messages.map((m) => (
+                      {r.messages.map((m, idx) => (
                         <Table.Tr key={m.id}>
+                          <Table.Td>{idx + 1}</Table.Td>
                           <Table.Td>{m.recipient}</Table.Td>
                           <Table.Td>{m.client_name || '-'}</Table.Td>
                           <Table.Td>
