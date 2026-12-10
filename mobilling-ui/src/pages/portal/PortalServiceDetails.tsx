@@ -148,10 +148,18 @@ export default function PortalServiceDetails() {
 
   const openEmailWebmail = async (email: string) => {
     setEmailSsoBusy(email);
+    // Open the tab synchronously, in direct response to the click, so it carries
+    // the browser's user-activation flag — opening it only after the SSO request
+    // resolves (below) made browsers (Safari especially, Chrome sometimes) treat
+    // it as an unsolicited popup and silently block it. Navigate this held
+    // reference once the real URL is known instead of opening a fresh tab then.
+    const win = window.open('', '_blank');
     try {
       const res = await portalEmailWebmailSso(id!, email);
-      window.open(res.data.url, '_blank', 'noopener');
+      if (win) win.location.href = res.data.url;
+      else window.open(res.data.url, '_blank', 'noopener');
     } catch (e: any) {
+      win?.close();
       notifications.show({ message: e?.response?.data?.message ?? 'Could not open webmail.', color: 'red' });
     } finally {
       setEmailSsoBusy(null);
@@ -160,10 +168,15 @@ export default function PortalServiceDetails() {
 
   const openSso = async (opts: { service?: 'cpanel' | 'webmail'; goto?: string }, busyKey: string) => {
     setSsoBusy(busyKey);
+    // Same reasoning as openEmailWebmail() above: hold a window opened
+    // synchronously on the click, navigate it once the SSO URL comes back.
+    const win = window.open('', '_blank');
     try {
       const res = await portalHostingSso(id!, opts);
-      window.open(res.data.url, '_blank', 'noopener');
+      if (win) win.location.href = res.data.url;
+      else window.open(res.data.url, '_blank', 'noopener');
     } catch (e: any) {
+      win?.close();
       notifications.show({ message: e?.response?.data?.message ?? 'Could not open the panel.', color: 'red' });
     } finally {
       setSsoBusy(null);

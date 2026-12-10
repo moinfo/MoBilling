@@ -240,10 +240,16 @@ function ServiceEditor({ subId, onDeleted, navigate, onClientChanged }: { subId:
   const openCpanel = async () => {
     if (!ha) return;
     setBusy('sso');
+    // Open synchronously on the click so the tab carries user-activation —
+    // opening it only after the SSO request resolves gets silently popup-blocked
+    // in some browsers. Navigate this held reference once the URL is known.
+    const win = window.open('', '_blank');
     try {
       const res = await getHostingSso(ha.id);
-      window.open(res.data.url, '_blank', 'noopener');
+      if (win) win.location.href = res.data.url;
+      else window.open(res.data.url, '_blank', 'noopener');
     } catch (e: any) {
+      win?.close();
       notifications.show({ message: e?.response?.data?.message ?? 'Could not open cPanel.', color: 'red' });
     } finally { setBusy(null); }
   };

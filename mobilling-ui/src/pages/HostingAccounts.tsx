@@ -213,10 +213,16 @@ export default function HostingAccounts() {
   });
 
   const openCpanel = async (account: HostingAccount) => {
+    // Open synchronously on the click so the tab carries user-activation —
+    // opening it only after the SSO request resolves gets silently popup-blocked
+    // in some browsers. Navigate this held reference once the URL is known.
+    const win = window.open('', '_blank');
     try {
       const res = await getHostingSso(account.id);
-      window.open(res.data.url, '_blank', 'noopener');
+      if (win) win.location.href = res.data.url;
+      else window.open(res.data.url, '_blank', 'noopener');
     } catch (e: any) {
+      win?.close();
       notifications.show({
         title: 'cPanel login failed',
         message: e?.response?.data?.message ?? 'Could not create the session.',
