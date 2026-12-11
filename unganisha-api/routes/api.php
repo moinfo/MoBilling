@@ -794,6 +794,10 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'tenant'])->group(function ()
     Route::middleware('permission:client_subscriptions.update')->post('/hosting-services/{clientSubscription}/send-message', [\App\Http\Controllers\HostingServiceController::class, 'sendMessage']);
 
     // ── Domains (.tz registrar) ──────────────────────────────────────────────
+    // Must be registered before the /domains/{domain} route below — otherwise
+    // Laravel matches {domain} first and tries (and fails) to resolve a
+    // Domain model named "registry-gap".
+    Route::middleware('permission:domains.create')->get('/domains/registry-gap', [\App\Http\Controllers\DomainController::class, 'registryGap']);
     Route::middleware('permission:domains.read')->group(function () {
         Route::get('/domains/check',            [\App\Http\Controllers\DomainController::class, 'check']);
         Route::get('/domains/suggest',          [\App\Http\Controllers\DomainController::class, 'suggest'])->middleware('throttle:60,1,domain-suggest');
@@ -851,7 +855,6 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'tenant'])->group(function ()
     });
     Route::middleware('permission:domains.create')->post('/domains/order', [\App\Http\Controllers\DomainController::class, 'order']);
     Route::middleware('permission:domains.create')->post('/domains/add-existing', [\App\Http\Controllers\DomainController::class, 'addExisting']);
-    Route::middleware('permission:domains.create')->get('/domains/registry-gap', [\App\Http\Controllers\DomainController::class, 'registryGap']);
 
     // Admin ordering on behalf of a client (WHMCS-style "Add New Order").
     // Reuses the portal storefront controller; staff pass client_id explicitly.
