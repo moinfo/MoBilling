@@ -487,7 +487,7 @@ class StaffReportsController extends Controller
         $monthEnd = $ref->copy()->endOfMonth();
         $now = now();
         $last = $monthEnd->isFuture() ? $now : $monthEnd;
-        $workDays = $s->working_days ?: [1, 2, 3, 4, 5, 6];
+        $workDays = $this->effectiveWorkingDays($user, $s);
         $holidays = \App\Models\StaffReportHoliday::pluck('date')->map(fn ($d) => $d->toDateString())->flip();
 
         $reports = StaffReport::where('user_id', $user->id)
@@ -582,6 +582,7 @@ class StaffReportsController extends Controller
         $holidays = \App\Models\StaffReportHoliday::pluck('date')->map(fn ($d) => $d->toDateString())->all();
 
         // My own stats for this month
+        $myWorkDays = $this->effectiveWorkingDays($user, $settings);
         $thisMonth = [];
         foreach (['daily', 'weekly', 'monthly'] as $type) {
             $base = StaffReport::where('user_id', $user->id)
@@ -591,10 +592,11 @@ class StaffReportsController extends Controller
             $submitted = (clone $base)->count();
             $reviewed  = (clone $base)->where('status', 'reviewed')->count();
             $late      = (clone $base)->where('is_late', true)->count();
-            // Targets reflect the actual month: Mon–Sat working days (minus
-            // holidays) for daily, and the number of weeks for weekly.
+            // Targets reflect the actual month: working days (per this user's own
+            // schedule if they have one, else the company default) minus holidays
+            // for daily, and the number of weeks for weekly.
             $target    = match ($type) {
-                'daily'   => $this->workingDaysInMonth($now, $settings, $holidays),
+                'daily'   => $this->workingDaysInMonth($now, $myWorkDays, $holidays),
                 'weekly'  => $this->weeksInMonth($settings, $now),
                 'monthly' => $settings->monthly_target,
             };
@@ -604,7 +606,7 @@ class StaffReportsController extends Controller
                 // month-straddling first-week report isn't missed by the month filter.
                 [$expected, $submitted, $missing] = $this->weeklyProgress($user->id, $settings, $now);
             } else {
-                $expected = $this->expectedSoFar($type, $settings, $now, $holidays);
+                $expected = $this->expectedSoFar($type, $settings, $now, $holidays, $myWorkDays);
                 $missing  = max(0, $expected - $submitted);
             }
 
@@ -627,14 +629,14 @@ class StaffReportsController extends Controller
                 $visibleUsers = \App\Models\User::where('tenant_id', $user->tenant_id)
                     ->where('is_active', true)
                     ->orderBy('name')
-                    ->get(['id', 'name']);
+                    ->get(['id', 'name', 'working_days']);
             } else {
                 // Supervisor: only their assigned subordinates
                 $visibleUsers = \App\Models\User::where('tenant_id', $user->tenant_id)
                     ->where('supervisor_id', $user->id)
                     ->where('is_active', true)
                     ->orderBy('name')
-                    ->get(['id', 'name']);
+                    ->get(['id', 'name', 'working_days']);
             }
 
             $visibleIds   = $visibleUsers->pluck('id');
@@ -649,15 +651,16 @@ class StaffReportsController extends Controller
                 ->get()
                 ->groupBy('user_id');
 
-            // Same auto-calculated targets as the personal cards
-            $targets = [
-                'daily'   => $this->workingDaysInMonth($now, $settings, $holidays),
+            // Same auto-calculated targets as the personal cards — daily varies
+            // per staff member when they have their own working-days override.
+            $sharedTargets = [
                 'weekly'  => $this->weeksInMonth($settings, $now),
                 'monthly' => $settings->monthly_target,
             ];
 
-            $staffStats = $visibleUsers->map(function ($u) use ($monthReports, $targets) {
+            $staffStats = $visibleUsers->map(function ($u) use ($monthReports, $sharedTargets, $now, $holidays, $settings) {
                 $reports = $monthReports->get($u->id, collect());
+                $dailyTarget = $this->workingDaysInMonth($now, $this->effectiveWorkingDays($u, $settings), $holidays);
                 $row     = ['user' => ['id' => $u->id, 'name' => $u->name]];
                 foreach (['daily', 'weekly', 'monthly'] as $type) {
                     $tr = $reports->where('report_type', $type);
@@ -665,7 +668,7 @@ class StaffReportsController extends Controller
                         'submitted' => $tr->count(),
                         'reviewed'  => $tr->where('status', 'reviewed')->count(),
                         'late'      => $tr->where('is_late', true)->count(),
-                        'target'    => $targets[$type],
+                        'target'    => $type === 'daily' ? $dailyTarget : $sharedTargets[$type],
                     ];
                 }
                 return $row;
@@ -706,6 +709,12 @@ class StaffReportsController extends Controller
         };
 
         return $now->gt($deadline);
+    }
+
+    /** A staff member's own working days if they have an override, else the tenant-wide default. */
+    private function effectiveWorkingDays(\App\Models\User $user, StaffReportSettings $s): array
+    {
+        return $user->working_days ?: ($s->working_days ?: [1, 2, 3, 4, 5, 6]);
     }
 
     private function getSettings(): StaffReportSettings
@@ -764,9 +773,8 @@ class StaffReportsController extends Controller
     }
 
     /** Working days in the month (per the configured week), minus holidays. */
-    private function workingDaysInMonth(Carbon $now, StaffReportSettings $s, array $holidays = []): int
+    private function workingDaysInMonth(Carbon $now, array $workDays, array $holidays = []): int
     {
-        $workDays = $s->working_days ?: [1, 2, 3, 4, 5, 6];
         $c = 0;
         $end = $now->copy()->endOfMonth();
         for ($d = $now->copy()->startOfMonth(); $d->lte($end); $d->addDay()) {
@@ -793,12 +801,11 @@ class StaffReportsController extends Controller
     }
 
     /** How many reports of a type are DUE by now this month (deadline passed). */
-    private function expectedSoFar(string $type, StaffReportSettings $s, Carbon $now, array $holidays = []): int
+    private function expectedSoFar(string $type, StaffReportSettings $s, Carbon $now, array $holidays = [], array $workDays = [1, 2, 3, 4, 5, 6]): int
     {
         $monthStart = $now->copy()->startOfMonth();
 
         if ($type === 'daily') {
-            $workDays = $s->working_days ?: [1, 2, 3, 4, 5, 6];
             $c = 0;
             for ($d = $monthStart->copy(); $d->lte($now); $d->addDay()) {
                 if (in_array($d->dayOfWeekIso, $workDays)

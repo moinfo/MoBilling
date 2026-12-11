@@ -132,18 +132,22 @@ export const updateSettings = (data: ReportSettings) =>
   api.put<{ data: ReportSettings }>('/staff-reports/settings', data);
 
 export interface StaffWithSupervisor {
-  id:         string;
-  name:       string;
-  supervisor: { id: string; name: string } | null;
+  id:            string;
+  name:          string;
+  supervisor:    { id: string; name: string } | null;
+  // ISO weekdays (1=Mon..7=Sun) this person actually works. null = follow the
+  // company-wide "Working days" setting above.
+  working_days:  number[] | null;
 }
 
 export const getSupervisors = () =>
   api.get<{ data: StaffWithSupervisor[] }>('/staff-reports/supervisors');
 
-export const updateSupervisor = (userId: string, supervisorId: string | null) =>
-  api.put<{ data: StaffWithSupervisor }>(`/staff-reports/supervisors/${userId}`, {
-    supervisor_id: supervisorId,
-  });
+export const updateSupervisor = (
+  userId: string,
+  changes: { supervisor_id?: string | null; working_days?: number[] | null },
+) =>
+  api.put<{ data: StaffWithSupervisor }>(`/staff-reports/supervisors/${userId}`, changes);
 
 // ── Per-staff monthly report matrix (daily/weekly/monthly status) ──────────
 export interface MatrixDaily { date: string; weekday: string; status: 'submitted' | 'late' | 'missing'; submitted_at: string | null; deduction: number }

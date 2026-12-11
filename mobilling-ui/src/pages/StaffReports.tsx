@@ -3,7 +3,7 @@ import {
   Title, Tabs, Stack, Group, Button, Badge, Text, Paper, ActionIcon,
   Textarea, Modal, Loader, Center, ThemeIcon, Select, Divider, Switch,
   SegmentedControl, Avatar, ScrollArea, RingProgress, SimpleGrid,
-  NumberInput, Alert, TextInput, Table, Drawer, Chip, Checkbox,
+  NumberInput, Alert, TextInput, Table, Drawer, Chip, Checkbox, MultiSelect,
 } from '@mantine/core';
 import { DatePickerInput, MonthPickerInput, TimeInput } from '@mantine/dates';
 import { useDisclosure } from '@mantine/hooks';
@@ -1393,6 +1393,12 @@ function HolidaysManager() {
 
 // ── Supervisor Assignments (within Settings) ───────────────────────────────────
 
+const WEEKDAY_OPTIONS = [
+  { value: '1', label: 'Mon' }, { value: '2', label: 'Tue' }, { value: '3', label: 'Wed' },
+  { value: '4', label: 'Thu' }, { value: '5', label: 'Fri' }, { value: '6', label: 'Sat' },
+  { value: '7', label: 'Sun' },
+];
+
 function SupervisorAssignments() {
   const qc = useQueryClient();
 
@@ -1403,13 +1409,13 @@ function SupervisorAssignments() {
   const staff: StaffWithSupervisor[] = data?.data?.data ?? [];
 
   const mutation = useMutation({
-    mutationFn: ({ userId, supervisorId }: { userId: string; supervisorId: string | null }) =>
-      updateSupervisor(userId, supervisorId),
+    mutationFn: ({ userId, ...changes }: { userId: string; supervisor_id?: string | null; working_days?: number[] | null }) =>
+      updateSupervisor(userId, changes),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['staff-supervisors'] });
-      notifications.show({ message: 'Supervisor updated.', color: 'green' });
+      notifications.show({ message: 'Updated.', color: 'green' });
     },
-    onError: () => notifications.show({ message: 'Failed to update supervisor.', color: 'red' }),
+    onError: () => notifications.show({ message: 'Failed to update.', color: 'red' }),
   });
 
   // All users can be chosen as supervisor (any user in the tenant)
@@ -1425,6 +1431,8 @@ function SupervisorAssignments() {
       </Group>
       <Text size="xs" c="dimmed" mb="md">
         Assign a supervisor to each staff member. Supervisors can review and track the reports of their assigned staff.
+        Leave "Working days" empty to follow the company-wide schedule above — set it only for someone whose own
+        schedule is different (e.g. works Sunday instead of Saturday).
       </Text>
 
       {isLoading ? (
@@ -1436,26 +1444,42 @@ function SupervisorAssignments() {
               <Group
                 key={member.id}
                 justify="space-between"
+                wrap="nowrap"
                 p="sm"
                 style={{
                   borderBottom: i < staff.length - 1 ? '1px solid var(--mantine-color-default-border)' : undefined,
                 }}
               >
-                <Group gap="xs">
+                <Group gap="xs" wrap="nowrap" style={{ flex: '0 0 auto' }}>
                   <Avatar size="sm" radius="xl" color="blue">{member.name[0]}</Avatar>
                   <Text size="sm" fw={500}>{member.name}</Text>
                 </Group>
-                <Select
-                  size="xs"
-                  placeholder="No supervisor"
-                  clearable
-                  searchable
-                  data={supervisorOptions.filter(o => o.value !== member.id)}
-                  value={member.supervisor?.id ?? null}
-                  onChange={v => mutation.mutate({ userId: member.id, supervisorId: v ?? null })}
-                  style={{ width: 220 }}
-                  disabled={mutation.isPending}
-                />
+                <Group gap="xs" wrap="nowrap">
+                  <MultiSelect
+                    size="xs"
+                    placeholder="Company default"
+                    clearable
+                    data={WEEKDAY_OPTIONS}
+                    value={(member.working_days ?? []).map(String)}
+                    onChange={vals => mutation.mutate({
+                      userId: member.id,
+                      working_days: vals.length ? vals.map(Number) : null,
+                    })}
+                    style={{ width: 230 }}
+                    disabled={mutation.isPending}
+                  />
+                  <Select
+                    size="xs"
+                    placeholder="No supervisor"
+                    clearable
+                    searchable
+                    data={supervisorOptions.filter(o => o.value !== member.id)}
+                    value={member.supervisor?.id ?? null}
+                    onChange={v => mutation.mutate({ userId: member.id, supervisor_id: v ?? null })}
+                    style={{ width: 180 }}
+                    disabled={mutation.isPending}
+                  />
+                </Group>
               </Group>
             ))}
             {staff.length === 0 && (

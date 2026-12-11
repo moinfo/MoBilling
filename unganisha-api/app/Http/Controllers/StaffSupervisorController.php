@@ -20,13 +20,14 @@ class StaffSupervisorController extends Controller
             ->where('tenant_id', $tenantId)
             ->where('is_active', true)
             ->orderBy('name')
-            ->get(['id', 'name', 'supervisor_id']);
+            ->get(['id', 'name', 'supervisor_id', 'working_days']);
 
         return response()->json([
             'data' => $users->map(fn ($u) => [
-                'id'         => $u->id,
-                'name'       => $u->name,
-                'supervisor' => $u->supervisor ? ['id' => $u->supervisor->id, 'name' => $u->supervisor->name] : null,
+                'id'           => $u->id,
+                'name'         => $u->name,
+                'supervisor'   => $u->supervisor ? ['id' => $u->supervisor->id, 'name' => $u->supervisor->name] : null,
+                'working_days' => $u->working_days,
             ]),
         ]);
     }
@@ -52,16 +53,23 @@ class StaffSupervisorController extends Controller
                     if (!$exists) $fail('Supervisor not found in this organisation.');
                 },
             ],
+            // null/omitted = follow the company-wide default in Staff Report Settings.
+            'working_days'   => 'nullable|array',
+            'working_days.*' => 'integer|min:1|max:7',
         ]);
 
-        $staff->update(['supervisor_id' => $data['supervisor_id'] ?? null]);
+        $staff->update([
+            'supervisor_id' => $data['supervisor_id'] ?? null,
+            ...(array_key_exists('working_days', $data) ? ['working_days' => $data['working_days'] ?: null] : []),
+        ]);
         $staff->load('supervisor:id,name');
 
         return response()->json([
             'data' => [
-                'id'         => $staff->id,
-                'name'       => $staff->name,
-                'supervisor' => $staff->supervisor ? ['id' => $staff->supervisor->id, 'name' => $staff->supervisor->name] : null,
+                'id'           => $staff->id,
+                'name'         => $staff->name,
+                'supervisor'   => $staff->supervisor ? ['id' => $staff->supervisor->id, 'name' => $staff->supervisor->name] : null,
+                'working_days' => $staff->working_days,
             ],
         ]);
     }

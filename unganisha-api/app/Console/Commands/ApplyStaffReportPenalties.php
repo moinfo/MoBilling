@@ -51,19 +51,34 @@ class ApplyStaffReportPenalties extends Command
                 ->map(fn ($d) => \Carbon\Carbon::parse($d)->toDateString())->flip();
 
             // ── Daily: every past working day (per config, non-holiday) past deadline ──
-            $workDays = $s->working_days ?: [1, 2, 3, 4, 5, 6];
+            // A staff member's own working_days override (if set) replaces the
+            // tenant default for THEM only — e.g. someone who works Sunday
+            // instead of Saturday shouldn't be charged "missing" on Saturday.
+            $defaultWorkDays = $s->working_days ?: [1, 2, 3, 4, 5, 6];
+            $overrides = User::withoutGlobalScopes()
+                ->whereIn('id', $staffIds)
+                ->whereNotNull('working_days')
+                ->pluck('working_days', 'id');
             if ((float) $s->penalty_missing_daily > 0) {
                 for ($d = $monthStart->copy(); $d->lte($now); $d->addDay()) {
-                    if (!in_array($d->dayOfWeekIso, $workDays) || $holidays->has($d->toDateString())) {
+                    if ($holidays->has($d->toDateString())) {
                         continue;
                     }
                     $deadline = $d->copy()->setTimeFromTimeString($s->daily_deadline_time);
-                    if ($now->gt($deadline)) {
-                        $charged += $this->chargeMissing(
-                            $tenantId, $staffIds, 'daily', $d->toDateString(), $d->toDateString(),
-                            (float) $s->penalty_missing_daily, 'Missing daily report (' . $d->format('D, j M') . ')', $dry
-                        );
+                    if (!$now->gt($deadline)) {
+                        continue;
                     }
+                    // Only the staff for whom today is actually a working day.
+                    $dueToday = $staffIds->filter(
+                        fn ($uid) => in_array($d->dayOfWeekIso, $overrides[$uid] ?? $defaultWorkDays)
+                    )->values();
+                    if ($dueToday->isEmpty()) {
+                        continue;
+                    }
+                    $charged += $this->chargeMissing(
+                        $tenantId, $dueToday, 'daily', $d->toDateString(), $d->toDateString(),
+                        (float) $s->penalty_missing_daily, 'Missing daily report (' . $d->format('D, j M') . ')', $dry
+                    );
                 }
             }
 

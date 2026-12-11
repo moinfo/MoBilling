@@ -20,7 +20,7 @@ class User extends Authenticatable implements CanResetPasswordContract
     protected $fillable = [
         'tenant_id', 'name', 'email', 'password',
         'phone', 'role', 'role_id', 'is_active', 'supervisor_id', 'device_employee_no',
-        'work_location_id', 'whatsapp_pin_hash',
+        'work_location_id', 'whatsapp_pin_hash', 'working_days',
     ];
 
     protected $hidden = [
@@ -40,6 +40,7 @@ class User extends Authenticatable implements CanResetPasswordContract
             'two_factor_recovery_codes' => 'encrypted:array',
             'two_factor_confirmed_at' => 'datetime',
             'attendance_device_bound_at' => 'datetime',
+            'working_days' => 'array',
         ];
     }
 
