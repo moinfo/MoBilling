@@ -3,7 +3,7 @@ import {
   Title, Tabs, Stack, Group, Button, Badge, Text, Paper, ActionIcon,
   Textarea, Modal, Loader, Center, ThemeIcon, Select, Divider, Switch,
   SegmentedControl, Avatar, ScrollArea, RingProgress, SimpleGrid,
-  NumberInput, Alert, TextInput, Table, Drawer, Chip, Checkbox, MultiSelect,
+  NumberInput, Alert, TextInput, Table, Drawer, Chip, Checkbox,
 } from '@mantine/core';
 import { DatePickerInput, MonthPickerInput, TimeInput } from '@mantine/dates';
 import { useDisclosure } from '@mantine/hooks';
@@ -1393,11 +1393,10 @@ function HolidaysManager() {
 
 // ── Supervisor Assignments (within Settings) ───────────────────────────────────
 
-const WEEKDAY_OPTIONS = [
-  { value: '1', label: 'Mon' }, { value: '2', label: 'Tue' }, { value: '3', label: 'Wed' },
-  { value: '4', label: 'Thu' }, { value: '5', label: 'Fri' }, { value: '6', label: 'Sat' },
-  { value: '7', label: 'Sun' },
-];
+// Everyone works Mon–Fri; the only thing that varies per person is whether
+// they also work Saturday and/or Sunday — so the override is just those two
+// extra days, not a full 7-day picker.
+const BASE_WEEKDAYS = [1, 2, 3, 4, 5];
 
 function SupervisorAssignments() {
   const qc = useQueryClient();
@@ -1431,8 +1430,7 @@ function SupervisorAssignments() {
       </Group>
       <Text size="xs" c="dimmed" mb="md">
         Assign a supervisor to each staff member. Supervisors can review and track the reports of their assigned staff.
-        Leave "Working days" empty to follow the company-wide schedule above — set it only for someone whose own
-        schedule is different (e.g. works Sunday instead of Saturday).
+        Everyone works Mon–Fri by default — tick "+ Sat" / "+ Sun" only for someone who also works that day.
       </Text>
 
       {isLoading ? (
@@ -1455,19 +1453,31 @@ function SupervisorAssignments() {
                   <Text size="sm" fw={500}>{member.name}</Text>
                 </Group>
                 <Group gap="xs" wrap="nowrap">
-                  <MultiSelect
-                    size="xs"
-                    placeholder="Company default"
-                    clearable
-                    data={WEEKDAY_OPTIONS}
-                    value={(member.working_days ?? []).map(String)}
-                    onChange={vals => mutation.mutate({
-                      userId: member.id,
-                      working_days: vals.length ? vals.map(Number) : null,
-                    })}
-                    style={{ width: 230 }}
-                    disabled={mutation.isPending}
-                  />
+                  {(() => {
+                    const days = member.working_days ?? BASE_WEEKDAYS;
+                    const worksSat = days.includes(6);
+                    const worksSun = days.includes(7);
+                    const setExtra = (sat: boolean, sun: boolean) => {
+                      const next = sat || sun
+                        ? [...BASE_WEEKDAYS, ...(sat ? [6] : []), ...(sun ? [7] : [])]
+                        : null;
+                      mutation.mutate({ userId: member.id, working_days: next });
+                    };
+                    return (
+                      <>
+                        <Checkbox
+                          size="xs" label="+ Sat" checked={worksSat}
+                          onChange={e => setExtra(e.currentTarget.checked, worksSun)}
+                          disabled={mutation.isPending}
+                        />
+                        <Checkbox
+                          size="xs" label="+ Sun" checked={worksSun}
+                          onChange={e => setExtra(worksSat, e.currentTarget.checked)}
+                          disabled={mutation.isPending}
+                        />
+                      </>
+                    );
+                  })()}
                   <Select
                     size="xs"
                     placeholder="No supervisor"
