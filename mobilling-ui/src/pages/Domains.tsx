@@ -476,10 +476,10 @@ export default function Domains() {
                             onChecked={() => { qc.invalidateQueries({ queryKey: ['domains'] }); qc.invalidateQueries({ queryKey: ['domain-stats'] }); }} />
                         </Table.Td>
                       )}
-                      <Table.Td><Text size="sm" c="dimmed">{d.registered_at ?? '—'}</Text></Table.Td>
+                      <Table.Td><Text size="sm" c="dimmed">{d.registered_at ? dayjs(d.registered_at).format('D MMM YYYY') : '—'}</Text></Table.Td>
                       <Table.Td>
                         <Text size="sm" c={expiringSoon ? 'red' : undefined} fw={expiringSoon ? 600 : undefined}>
-                          {d.expires_at ?? '—'}
+                          {d.expires_at ? dayjs(d.expires_at).format('D MMM YYYY') : '—'}
                         </Text>
                       </Table.Td>
                       <Table.Td>
@@ -834,7 +834,7 @@ function RegistryGapModal({ onClose, onAdd }: { onClose: () => void; onAdd: (nam
                   {rows.map((r) => (
                     <Table.Tr key={r.name}>
                       <Table.Td>{r.name}</Table.Td>
-                      <Table.Td>{r.expires_at ?? '—'}</Table.Td>
+                      <Table.Td>{r.expires_at ? dayjs(r.expires_at).format('D MMM YYYY') : '—'}</Table.Td>
                       <Table.Td>
                         <Button size="xs" variant="light" onClick={() => onAdd(r.name, r.expires_at)}>Add & assign client</Button>
                       </Table.Td>
