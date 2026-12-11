@@ -58,8 +58,12 @@ class StaffSupervisorController extends Controller
             'working_days.*' => 'integer|min:1|max:7',
         ]);
 
+        // Each field is independent — a working_days-only call (or a
+        // supervisor_id-only call) must leave the other one untouched, not
+        // reset it to null just because it wasn't part of this particular
+        // request.
         $staff->update([
-            'supervisor_id' => $data['supervisor_id'] ?? null,
+            ...(array_key_exists('supervisor_id', $data) ? ['supervisor_id' => $data['supervisor_id']] : []),
             ...(array_key_exists('working_days', $data) ? ['working_days' => $data['working_days'] ?: null] : []),
         ]);
         $staff->load('supervisor:id,name');

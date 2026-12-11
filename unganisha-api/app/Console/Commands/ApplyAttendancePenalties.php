@@ -34,7 +34,7 @@ class ApplyAttendancePenalties extends Command
                 continue;
             }
 
-            $workDays = $s->working_days ?: [1, 2, 3, 4, 5, 6];
+            $defaultWorkDays = $s->working_days ?: [1, 2, 3, 4, 5, 6];
             $holidays = StaffReportHoliday::withoutGlobalScopes()->where('tenant_id', $tenantId)
                 ->pluck('date')->map(fn ($d) => Carbon::parse($d)->toDateString())->flip();
 
@@ -43,6 +43,13 @@ class ApplyAttendancePenalties extends Command
             if ($userIds->isEmpty()) {
                 continue;
             }
+            // A staff member's own working_days override (if set) replaces the
+            // tenant default for THEM only — e.g. someone who also works
+            // Saturday shouldn't be skipped as "not a working day" on it, and
+            // someone who only works Mon–Fri shouldn't be charged "absent" on
+            // a Saturday everyone else happens to work.
+            $overrides = User::withoutGlobalScopes()->whereIn('id', $userIds)
+                ->whereNotNull('working_days')->pluck('working_days', 'id');
 
             // Start the day AFTER attendance was enabled — never backfill
             // absences for days before the feature existed (or its launch day).
@@ -60,7 +67,7 @@ class ApplyAttendancePenalties extends Command
                 $begin = $lookbackFloor;
             }
             for ($d = $begin->copy(); $d->lte($now); $d->addDay()) {
-                if (!in_array($d->dayOfWeekIso, $workDays) || $holidays->has($d->toDateString())) {
+                if ($holidays->has($d->toDateString())) {
                     continue;
                 }
                 // Only assess a day once its check-out time has passed.
@@ -76,6 +83,9 @@ class ApplyAttendancePenalties extends Command
                 $outCut = $checkoutDeadline;
 
                 foreach ($userIds as $uid) {
+                    if (!in_array($d->dayOfWeekIso, $overrides[$uid] ?? $defaultWorkDays)) {
+                        continue;
+                    }
                     $att = $records->get($uid);
                     $charges = [];
 

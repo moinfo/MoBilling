@@ -22,6 +22,7 @@ import {
   AttendanceSettings, ExcusedStatus, DeviceMappingStaff, SheetMapping, SheetPreview, SheetImportResult, AttendanceReport,
   AttendanceExceptionRequest,
 } from '../api/attendance';
+import { getSupervisors, updateSupervisor, StaffWithSupervisor } from '../api/staffReports';
 
 export default function Attendance() {
   const { can } = usePermissions();
@@ -1222,6 +1223,10 @@ function SettingsTab() {
 
         <Divider />
 
+        <PerStaffWorkingDays />
+
+        <Divider />
+
         <div>
           <Group gap="xs" mb="xs" justify="space-between">
             <Group gap="xs">
@@ -1279,5 +1284,63 @@ function SettingsTab() {
         </Group>
       </Stack>
     </form>
+  );
+}
+
+// Everyone follows the "Working days" setting above by default; this is for
+// the few people whose own schedule also includes Saturday and/or Sunday.
+// Same per-user field Staff Reports uses, so setting it here (or there)
+// takes effect in both places.
+const BASE_WEEKDAYS = [1, 2, 3, 4, 5];
+
+function PerStaffWorkingDays() {
+  const qc = useQueryClient();
+  const { data, isLoading } = useQuery({ queryKey: ['staff-supervisors'], queryFn: getSupervisors });
+  const staff: StaffWithSupervisor[] = data?.data?.data ?? [];
+
+  const mutation = useMutation({
+    mutationFn: ({ userId, working_days }: { userId: string; working_days: number[] | null }) =>
+      updateSupervisor(userId, { working_days }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['staff-supervisors'] });
+      notifications.show({ message: 'Updated.', color: 'green' });
+    },
+    onError: () => notifications.show({ message: 'Failed to update.', color: 'red' }),
+  });
+
+  return (
+    <div>
+      <Text size="xs" fw={600} mb={4}>Per-staff exceptions</Text>
+      <Text size="xs" c="dimmed" mb="sm">
+        Tick "+ Sat" / "+ Sun" only for someone who also works that day, on top of the working days above.
+      </Text>
+      {isLoading ? (
+        <Center py="sm"><Loader size="sm" /></Center>
+      ) : (
+        <Stack gap={6}>
+          {staff.map((member) => {
+            const days = member.working_days ?? BASE_WEEKDAYS;
+            const worksSat = days.includes(6);
+            const worksSun = days.includes(7);
+            const setExtra = (sat: boolean, sun: boolean) => {
+              const next = sat || sun ? [...BASE_WEEKDAYS, ...(sat ? [6] : []), ...(sun ? [7] : [])] : null;
+              mutation.mutate({ userId: member.id, working_days: next });
+            };
+            return (
+              <Group key={member.id} justify="space-between" wrap="nowrap">
+                <Text size="sm">{member.name}</Text>
+                <Group gap="xs" wrap="nowrap">
+                  <Checkbox size="xs" label="+ Sat" checked={worksSat}
+                    onChange={(e) => setExtra(e.currentTarget.checked, worksSun)} disabled={mutation.isPending} />
+                  <Checkbox size="xs" label="+ Sun" checked={worksSun}
+                    onChange={(e) => setExtra(worksSat, e.currentTarget.checked)} disabled={mutation.isPending} />
+                </Group>
+              </Group>
+            );
+          })}
+          {staff.length === 0 && <Text size="sm" c="dimmed">No staff members found.</Text>}
+        </Stack>
+      )}
+    </div>
   );
 }

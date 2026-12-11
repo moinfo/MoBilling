@@ -299,7 +299,7 @@ class AttendanceController extends Controller
             ->whereBetween('date', [$start->toDateString(), $end->toDateString()])
             ->get()->keyBy(fn ($a) => $a->date->toDateString());
 
-        $workDays = $s->working_days ?: [1, 2, 3, 4, 5, 6];
+        $workDays = $user->working_days ?: ($s->working_days ?: [1, 2, 3, 4, 5, 6]);
         $holidays = \App\Models\StaffReportHoliday::pluck('date')->map(fn ($d) => $d->toDateString())->flip();
 
         // Actual charges per day (what was really deducted, waived excluded).
