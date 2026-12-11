@@ -1058,6 +1058,7 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'tenant'])->group(function ()
     Route::delete('/staff-reports/holidays/{holiday}',   [\App\Http\Controllers\StaffReportSettingsController::class, 'destroyHoliday']);
     Route::get('/staff-reports/supervisors',             [\App\Http\Controllers\StaffSupervisorController::class, 'index']);
     Route::get('/staff-reports/report',                  [\App\Http\Controllers\StaffReportsController::class, 'report']);
+    Route::get('/staff-reports/matrix',                  [\App\Http\Controllers\StaffReportsController::class, 'matrix']);
     Route::get('/staff-reports/report/export',           [\App\Http\Controllers\StaffReportsController::class, 'exportReport']);
     Route::put('/staff-reports/supervisors/{userId}',    [\App\Http\Controllers\StaffSupervisorController::class, 'update']);
     Route::get('/staff-reports',                         [\App\Http\Controllers\StaffReportsController::class, 'index']);

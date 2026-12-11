@@ -428,6 +428,44 @@ class StaffReportsController extends Controller
         return response()->json(['data' => $this->buildReportMatrix($user, $data)]);
     }
 
+    /** One table for everyone — every active staff member as a row, every day of the month as a column (daily report status only). */
+    public function matrix(Request $request)
+    {
+        $this->authorizePermission('staff_reports.report');
+        $tenantId = auth()->user()->tenant_id;
+
+        $data = $request->validate([
+            'month' => 'nullable|integer|min:1|max:12',
+            'year'  => 'nullable|integer|min:2020|max:2100',
+        ]);
+
+        $ref = Carbon::createFromDate((int) ($data['year'] ?? now()->year), (int) ($data['month'] ?? now()->month), 1)->startOfMonth();
+
+        $users = \App\Models\User::where('tenant_id', $tenantId)->where('is_active', true)->orderBy('name')->get();
+
+        $staff = $users->map(function (\App\Models\User $user) use ($data) {
+            $report = $this->buildReportMatrix($user, $data);
+            $cells = [];
+            foreach ($report['daily'] as $d) {
+                $cells[Carbon::parse($d['date'])->day] = [
+                    'label'     => ucfirst($d['status']),
+                    'deduction' => $d['deduction'],
+                ];
+            }
+            return [
+                'user'   => $report['user'],
+                'cells'  => $cells,
+                'totals' => $report['totals'],
+            ];
+        })->values();
+
+        return response()->json(['data' => [
+            'month_label'   => $ref->format('F Y'),
+            'days_in_month' => $ref->daysInMonth,
+            'staff'         => $staff,
+        ]]);
+    }
+
     /** Export the matrix as PDF or CSV (Excel-friendly). */
     public function exportReport(Request $request)
     {

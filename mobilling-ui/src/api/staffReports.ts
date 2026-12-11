@@ -166,3 +166,18 @@ export const getStaffReportMatrix = (user_id: string, month: number, year: numbe
   api.get<{ data: StaffReportMatrix }>('/staff-reports/report', { params: { user_id, month, year } });
 export const exportStaffReportMatrix = (user_id: string, month: number, year: number, format: 'pdf' | 'csv') =>
   api.get('/staff-reports/report/export', { params: { user_id, month, year, format }, responseType: 'blob' });
+
+// ── All-staff monthly matrix (rows = staff, columns = day of month, daily report only) ──
+export interface StaffReportMatrixCell { label: string; deduction: number }
+export interface StaffReportMatrixRow {
+  user: { id: string; name: string };
+  cells: Record<string, StaffReportMatrixCell>; // keyed by day-of-month, e.g. "1".."31"
+  totals: StaffReportMatrix['totals'];
+}
+export interface StaffReportAllMatrix {
+  month_label: string;
+  days_in_month: number;
+  staff: StaffReportMatrixRow[];
+}
+export const getStaffReportAllMatrix = (month: number, year: number) =>
+  api.get<{ data: StaffReportAllMatrix }>('/staff-reports/matrix', { params: { month, year } });

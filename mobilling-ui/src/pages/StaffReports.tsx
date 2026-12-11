@@ -3,7 +3,7 @@ import {
   Title, Tabs, Stack, Group, Button, Badge, Text, Paper, ActionIcon,
   Textarea, Modal, Loader, Center, ThemeIcon, Select, Divider, Switch,
   SegmentedControl, Avatar, ScrollArea, RingProgress, SimpleGrid,
-  NumberInput, Alert, TextInput, Table, Drawer, Chip, Checkbox,
+  NumberInput, Alert, TextInput, Table, Drawer, Chip, Checkbox, Tooltip,
 } from '@mantine/core';
 import { DatePickerInput, MonthPickerInput, TimeInput } from '@mantine/dates';
 import { useDisclosure } from '@mantine/hooks';
@@ -29,6 +29,7 @@ import {
   type StaffReport, type ReportSettings, type MonthStats, type StaffStat,
   type StaffWithSupervisor,
   getStaffList, getStaffReportMatrix, exportStaffReportMatrix, type StaffReportMatrix,
+  getStaffReportAllMatrix,
 } from '../api/staffReports';
 import { usePermissions } from '../hooks/usePermissions';
 
@@ -464,6 +465,7 @@ function ReplyThread({ report }: { report: StaffReport }) {
 
 
 function MatrixReportTab() {
+  const [view, setView] = useState<'single' | 'all'>('single');
   const [month, setMonth] = useState<Date>(new Date());
   const [userId, setUserId] = useState<string | null>(null);
   const [exporting, setExporting] = useState<'pdf' | 'csv' | null>(null);
@@ -508,6 +510,13 @@ function MatrixReportTab() {
 
   return (
     <Stack>
+      <SegmentedControl size="xs" value={view} onChange={(v) => setView(v as 'single' | 'all')}
+        data={[{ value: 'single', label: 'Single staff' }, { value: 'all', label: 'All staff' }]} w={220} />
+
+      {view === 'all' ? (
+        <AllStaffDailyMatrix month={month} setMonth={setMonth} />
+      ) : (
+        <>
       <Group wrap="wrap">
         <Select label="Staff" placeholder="Select staff" w={240} searchable
           data={staff.map((s) => ({ value: s.id, label: s.name }))}
@@ -585,6 +594,78 @@ function MatrixReportTab() {
           </Paper>
         </>
       )}
+        </>
+      )}
+    </Stack>
+  );
+}
+
+const srMatrixLabelColor: Record<string, string> = { Submitted: 'teal', Late: 'orange', Missing: 'red', Pending: 'gray' };
+
+function AllStaffDailyMatrix({ month, setMonth }: { month: Date; setMonth: (d: Date) => void }) {
+  const m = month.getMonth() + 1;
+  const y = month.getFullYear();
+  const { data, isLoading } = useQuery({
+    queryKey: ['sr-all-matrix', m, y],
+    queryFn: () => getStaffReportAllMatrix(m, y),
+  });
+  const r = data?.data?.data;
+
+  return (
+    <Stack>
+      <Group wrap="wrap">
+        <MonthPickerInput label="Month" value={month} maxDate={new Date()}
+          onChange={(v) => v && setMonth(new Date(v as unknown as string))} w={160} />
+      </Group>
+
+      {isLoading ? <Center py="xl"><Loader /></Center> : r && (
+        <Paper withBorder radius="md">
+          <Table.ScrollContainer minWidth={700}>
+            <Table highlightOnHover verticalSpacing={4} fz="xs" striped>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th style={{ position: 'sticky', left: 0, zIndex: 1, background: 'var(--mantine-color-body)' }}>Staff</Table.Th>
+                  {Array.from({ length: r.days_in_month }, (_, i) => i + 1).map((day) => (
+                    <Table.Th key={day} ta="center" style={{ minWidth: 34 }}>{day}</Table.Th>
+                  ))}
+                  <Table.Th ta="right">Deductions</Table.Th>
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {r.staff.map((row) => (
+                  <Table.Tr key={row.user.id}>
+                    <Table.Td fw={600} style={{ position: 'sticky', left: 0, zIndex: 1, background: 'var(--mantine-color-body)', whiteSpace: 'nowrap' }}>
+                      {row.user.name}
+                    </Table.Td>
+                    {Array.from({ length: r.days_in_month }, (_, i) => i + 1).map((day) => {
+                      const cell = row.cells[String(day)];
+                      const label = cell?.label ?? '';
+                      return (
+                        <Table.Td key={day} ta="center">
+                          {label && (
+                            <Tooltip label={label} openDelay={300}>
+                              <Badge size="xs" variant="light" color={srMatrixLabelColor[label] ?? 'gray'} style={{ cursor: 'default' }}>
+                                {label === 'Submitted' ? 'S' : label === 'Missing' ? 'M' : label.slice(0, 1)}
+                              </Badge>
+                            </Tooltip>
+                          )}
+                        </Table.Td>
+                      );
+                    })}
+                    <Table.Td ta="right" fw={600} c={row.totals.deduction_total > 0 ? 'red' : 'dimmed'}>
+                      {row.totals.deduction_total > 0 ? `TZS ${row.totals.deduction_total.toLocaleString()}` : '—'}
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+                {r.staff.length === 0 && (
+                  <Table.Tr><Table.Td colSpan={r.days_in_month + 2}><Text c="dimmed" ta="center" py="md">No staff found.</Text></Table.Td></Table.Tr>
+                )}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+        </Paper>
+      )}
+      <Text size="xs" c="dimmed">S = submitted, M = missing. Blank = not a working day for them. Weekly/monthly reports aren't shown here — see "Single staff" for those. Hover a badge for the full status.</Text>
     </Stack>
   );
 }
