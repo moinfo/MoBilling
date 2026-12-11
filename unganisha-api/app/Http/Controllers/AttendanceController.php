@@ -225,6 +225,56 @@ class AttendanceController extends Controller
         return response()->json(['data' => $this->buildReport($user, $data)]);
     }
 
+    /** One table for everyone — every active staff member as a row, every day of the month as a column. */
+    public function matrix(Request $request)
+    {
+        $this->authorizePermission('attendance.report');
+        $tenantId = auth()->user()->tenant_id;
+
+        $data = $request->validate([
+            'month' => 'nullable|integer|min:1|max:12',
+            'year'  => 'nullable|integer|min:2020|max:2100',
+        ]);
+
+        $start = Carbon::createFromDate((int) ($data['year'] ?? now()->year), (int) ($data['month'] ?? now()->month), 1)->startOfMonth();
+
+        $users = User::where('tenant_id', $tenantId)->where('is_active', true)->orderBy('name')->get();
+
+        $staff = $users->map(function (User $user) use ($data) {
+            $report = $this->buildReport($user, $data);
+            $cells = [];
+            foreach ($report['days'] as $d) {
+                $cells[Carbon::parse($d['date'])->day] = [
+                    'label'     => $this->dayLabel($d),
+                    'deduction' => $d['deduction'],
+                ];
+            }
+            return [
+                'user'      => $report['user'],
+                'cells'     => $cells,
+                'totals'    => $report['totals'],
+            ];
+        })->values();
+
+        return response()->json(['data' => [
+            'month_label'   => $start->format('F Y'),
+            'days_in_month' => $start->daysInMonth,
+            'staff'         => $staff,
+        ]]);
+    }
+
+    /** Short status for one day of buildReport()'s 'days' array — shared by the CSV export and the all-staff matrix. */
+    private function dayLabel(array $d): string
+    {
+        if ($d['holiday']) return 'Holiday';
+        if (!$d['working']) return 'Off';
+        if ($d['status']) return ucfirst($d['status']);
+        if ($d['absent']) return 'Absent';
+
+        $flags = array_filter([$d['late'] ? 'Late' : null, $d['left_early'] ? 'Early' : null, $d['no_checkout'] ? 'NoOut' : null]);
+        return $flags ? implode('+', $flags) : 'Present';
+    }
+
     /** Export the monthly report as PDF or CSV (Excel-friendly). */
     public function exportReport(Request $request)
     {

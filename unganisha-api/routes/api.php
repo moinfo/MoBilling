@@ -1079,6 +1079,7 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'tenant'])->group(function ()
     Route::get('/attendance/device-events',  [\App\Http\Controllers\DeviceAttendanceController::class, 'events']);
     Route::post('/attendance/device-regenerate', [\App\Http\Controllers\DeviceAttendanceController::class, 'regenerate']);
     Route::get('/attendance/report', [\App\Http\Controllers\AttendanceController::class, 'report']);
+    Route::get('/attendance/matrix', [\App\Http\Controllers\AttendanceController::class, 'matrix']);
     Route::get('/attendance/my-report', [\App\Http\Controllers\AttendanceController::class, 'myReport']);
     Route::get('/attendance/report/export', [\App\Http\Controllers\AttendanceController::class, 'exportReport']);
     Route::get('/attendance/device-mappings', [\App\Http\Controllers\DeviceAttendanceController::class, 'mappings']);

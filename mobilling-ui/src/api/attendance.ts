@@ -168,6 +168,21 @@ export const getMyAttendanceReport = (month: number, year: number) =>
 export const exportAttendanceReport = (user_id: string, month: number, year: number, format: 'pdf' | 'csv') =>
   api.get('/attendance/report/export', { params: { user_id, month, year, format }, responseType: 'blob' });
 
+// ── All-staff monthly matrix (rows = staff, columns = day of month) ────────
+export interface AttendanceMatrixCell { label: string; deduction: number }
+export interface AttendanceMatrixRow {
+  user: { id: string; name: string };
+  cells: Record<string, AttendanceMatrixCell>; // keyed by day-of-month, e.g. "1".."31"
+  totals: AttendanceReport['totals'];
+}
+export interface AttendanceMatrix {
+  month_label: string;
+  days_in_month: number;
+  staff: AttendanceMatrixRow[];
+}
+export const getAttendanceMatrix = (month: number, year: number) =>
+  api.get<{ data: AttendanceMatrix }>('/attendance/matrix', { params: { month, year } });
+
 // ── iVMS-4200 CSV export → upload ──────────────────────────────────────────
 export interface SheetMapping {
   match_by: 'name' | 'employee_no';

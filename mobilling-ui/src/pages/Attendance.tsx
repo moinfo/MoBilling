@@ -15,6 +15,7 @@ import dayjs from 'dayjs';
 import {
   getAttendanceDay, recordAttendance, getAttendanceSettings, updateAttendanceSettings,
   getAttendancePenalties, waiveAttendancePenalty, unwaiveAttendancePenalty, getAttendanceDashboard,
+  getAttendanceMatrix,
   getDeviceConfig, getDeviceEvents, regenerateDeviceToken,
   getDeviceMappings, saveDeviceMapping, importDeviceEvents,
   previewAttendanceSheet, commitAttendanceSheet, getAttendanceReport, exportAttendanceReport,
@@ -390,6 +391,7 @@ function DeductionsTab() {
 
 function ReportTab() {
   const qc = useQueryClient();
+  const [view, setView] = useState<'single' | 'all'>('single');
   const [month, setMonth] = useState<Date>(new Date());
   const [userId, setUserId] = useState<string | null>(null);
   const m = month.getMonth() + 1;
@@ -439,6 +441,13 @@ function ReportTab() {
 
   return (
     <Stack>
+      <SegmentedControl size="xs" value={view} onChange={(v) => setView(v as 'single' | 'all')}
+        data={[{ value: 'single', label: 'Single staff' }, { value: 'all', label: 'All staff' }]} w={220} />
+
+      {view === 'all' ? (
+        <AllStaffMatrix month={month} setMonth={setMonth} />
+      ) : (
+        <>
       <Group wrap="wrap">
         <Select label="Staff" placeholder="Select staff" w={240} searchable
           data={staff.map((s) => ({ value: s.id, label: s.name }))}
@@ -559,6 +568,82 @@ function ReportTab() {
           <Text size="xs" c="dimmed">Punches before 15:00 count as check-in; from 15:00 onwards as check-out. A missing check-out means the person forgot to punch out.</Text>
         </>
       )}
+        </>
+      )}
+    </Stack>
+  );
+}
+
+const matrixLabelColor: Record<string, string> = {
+  Present: 'teal', Absent: 'red', Holiday: 'cyan', Off: 'gray',
+  Leave: 'grape', Sick: 'grape', Field: 'grape',
+};
+
+function AllStaffMatrix({ month, setMonth }: { month: Date; setMonth: (d: Date) => void }) {
+  const m = month.getMonth() + 1;
+  const y = month.getFullYear();
+  const { data, isLoading } = useQuery({
+    queryKey: ['attendance-matrix', m, y],
+    queryFn: () => getAttendanceMatrix(m, y),
+  });
+  const r = data?.data?.data;
+
+  return (
+    <Stack>
+      <Group wrap="wrap">
+        <MonthPickerInput label="Month" value={month} maxDate={new Date()}
+          onChange={(v) => v && setMonth(new Date(v as unknown as string))} w={160} />
+      </Group>
+
+      {isLoading ? <Center py="xl"><Loader /></Center> : r && (
+        <Paper withBorder radius="md">
+          <Table.ScrollContainer minWidth={700}>
+            <Table highlightOnHover verticalSpacing={4} fz="xs" striped>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th style={{ position: 'sticky', left: 0, zIndex: 1, background: 'var(--mantine-color-body)' }}>Staff</Table.Th>
+                  {Array.from({ length: r.days_in_month }, (_, i) => i + 1).map((day) => (
+                    <Table.Th key={day} ta="center" style={{ minWidth: 34 }}>{day}</Table.Th>
+                  ))}
+                  <Table.Th ta="right">Deductions</Table.Th>
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {r.staff.map((row) => (
+                  <Table.Tr key={row.user.id}>
+                    <Table.Td fw={600} style={{ position: 'sticky', left: 0, zIndex: 1, background: 'var(--mantine-color-body)', whiteSpace: 'nowrap' }}>
+                      {row.user.name}
+                    </Table.Td>
+                    {Array.from({ length: r.days_in_month }, (_, i) => i + 1).map((day) => {
+                      const cell = row.cells[String(day)];
+                      const label = cell?.label ?? '';
+                      const color = matrixLabelColor[label] ?? (label ? 'orange' : undefined);
+                      return (
+                        <Table.Td key={day} ta="center">
+                          {label && (
+                            <Tooltip label={label} openDelay={300}>
+                              <Badge size="xs" variant="light" color={color} style={{ cursor: 'default' }}>
+                                {label === 'Present' ? 'P' : label === 'Absent' ? 'A' : label === 'Off' ? '—' : label.slice(0, 1)}
+                              </Badge>
+                            </Tooltip>
+                          )}
+                        </Table.Td>
+                      );
+                    })}
+                    <Table.Td ta="right" fw={600} c={row.totals.deduction_total > 0 ? 'red' : 'dimmed'}>
+                      {row.totals.deduction_total > 0 ? `TZS ${row.totals.deduction_total.toLocaleString()}` : '—'}
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+                {r.staff.length === 0 && (
+                  <Table.Tr><Table.Td colSpan={r.days_in_month + 2}><Text c="dimmed" ta="center" py="md">No staff found.</Text></Table.Td></Table.Tr>
+                )}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+        </Paper>
+      )}
+      <Text size="xs" c="dimmed">P = present, A = absent, — = not a working day for them. Hover a badge for the full status.</Text>
     </Stack>
   );
 }
