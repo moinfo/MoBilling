@@ -12,7 +12,7 @@ import {
   IconWallet as IconWalletReport, IconScale, IconShieldCheck, IconLink as IconLinkReport,
   IconChartBar, IconMail, IconSpeakerphone, IconShieldLock,
   IconHeartHandshake, IconBrandWhatsapp, IconMapPin, IconBrandInstagram, IconUserCheck,
-  IconDatabase, IconShoppingCart, IconDeviceLaptop, IconBuildingBank, IconWifi, IconRouter, IconTicket,
+  IconDatabase, IconShoppingCart, IconDeviceLaptop, IconBuildingBank, IconWifi, IconRouter, IconTicket, IconFolders,
   IconCalendarTime, IconMoneybag, IconUserCog, IconSearch, IconBuildingStore,
 } from '@tabler/icons-react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
@@ -100,7 +100,7 @@ export default function AppLayout() {
   const showWebServices = canAny(['menu.hosting', 'menu.domains', 'menu.linode']);
   const showSupport = canAny(['menu.tickets', 'menu.announcements']);
   const showEngagement = canAny(['menu.satisfaction_calls', 'menu.whatsapp', 'menu.field_marketing', 'menu.social_media', 'menu.served_customers']);
-  const showRecords = canAny(['menu.system_records', 'menu.system_record_expenses', 'menu.my_verifications', 'menu.report_balance_statement']);
+  const showRecords = canAny(['menu.system_records', 'menu.system_record_expenses', 'menu.my_verifications', 'menu.report_balance_statement', 'menu.archive']);
   const showWifi = can('menu.wifi_hotspot');
   const showComms = canAny(['menu.sms', 'menu.broadcast', 'menu.announcements']);
   const showAccount = canAny(['menu.subscription', 'menu.users', 'menu.roles', 'settings.users', 'menu.settings']);
@@ -174,6 +174,7 @@ export default function AppLayout() {
     { label: 'Withdraw Usage', path: '/system-record-expenses', group: 'Records & Verification', visible: can('menu.system_record_expenses') },
     { label: 'Bank Balance Statement', path: '/reports/bank-balance-statement', group: 'Records & Verification', visible: can('menu.report_balance_statement') },
     { label: 'My Verifications', path: '/my-verifications', group: 'Records & Verification', visible: can('menu.my_verifications') },
+    { label: 'Archive', path: '/archive', group: 'Records & Verification', visible: can('menu.archive') },
     { label: 'WiFi Routers', path: '/wifi-routers', group: 'WiFi Hotspot', visible: can('wifi_routers.read') },
     { label: 'WiFi Plans', path: '/wifi-plans', group: 'WiFi Hotspot', visible: can('wifi_plans.read') },
     { label: 'WiFi Voucher Sales', path: '/wifi-voucher-purchases', group: 'WiFi Hotspot', visible: can('wifi_purchases.read') },
@@ -619,6 +620,10 @@ export default function AppLayout() {
               {can('menu.my_verifications') && (
                 <NavLink label="My Verifications" leftSection={<IconShieldCheck size={16} />}
                   active={isActive('/my-verifications')} onClick={() => navigateAndClose('/my-verifications')} />
+              )}
+              {can('menu.archive') && (
+                <NavLink label="Archive" leftSection={<IconFolders size={16} />}
+                  active={isActive('/archive')} onClick={() => navigateAndClose('/archive')} />
               )}
               {/* System Verifications (admin CRUD) lives inside Settings → tab.
                   See pages/Settings.tsx — it's gated by menu.system_verifications

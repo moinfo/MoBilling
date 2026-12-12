@@ -501,6 +501,14 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'tenant'])->group(function ()
     Route::middleware('permission:system_record_expenses.update')->put('/system-record-expenses/{system_record_expense}', [SystemRecordExpenseController::class, 'update']);
     Route::middleware('permission:system_record_expenses.delete')->delete('/system-record-expenses/{system_record_expense}', [SystemRecordExpenseController::class, 'destroy']);
 
+    // Archive — cross-module browse/export of every uploaded file in the system
+    Route::middleware('permission:archive.read')->group(function () {
+        Route::get('/archive/folders', [\App\Http\Controllers\ArchiveController::class, 'folders']);
+        Route::get('/archive/files',   [\App\Http\Controllers\ArchiveController::class, 'files']);
+        Route::get('/archive/export',  [\App\Http\Controllers\ArchiveController::class, 'export']);
+        Route::get('/archive/download/{source}/{id}/{column}', [\App\Http\Controllers\ArchiveController::class, 'download']);
+    });
+
     Route::middleware('permission:wifi_routers.read')->get('/mikrotik-routers', [\App\Http\Controllers\MikrotikRouterController::class, 'index']);
     Route::middleware('permission:wifi_routers.read')->get('/mikrotik-routers/{mikrotik_router}', [\App\Http\Controllers\MikrotikRouterController::class, 'show']);
     Route::middleware('permission:wifi_routers.create')->post('/mikrotik-routers', [\App\Http\Controllers\MikrotikRouterController::class, 'store']);

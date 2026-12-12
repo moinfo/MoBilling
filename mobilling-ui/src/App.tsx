@@ -117,6 +117,7 @@ const Knowledgebase = lazy(() => import('./pages/Knowledgebase'));
 const FieldMarketing = lazy(() => import('./pages/FieldMarketing'));
 const SocialMedia = lazy(() => import('./pages/SocialMedia'));
 const ServedCustomers = lazy(() => import('./pages/ServedCustomers'));
+const Archive = lazy(() => import('./pages/Archive'));
 const StaffReports = lazy(() => import('./pages/StaffReports'));
 const Attendance = lazy(() => import('./pages/Attendance'));
 const WorkLocations = lazy(() => import('./pages/WorkLocations'));
@@ -373,6 +374,7 @@ export default function App() {
                   <Route path="/field-marketing" element={<FieldMarketing />} />
                   <Route path="/social-media" element={<SocialMedia />} />
                   <Route path="/served-customers" element={<ServedCustomers />} />
+                  <Route path="/archive" element={<Archive />} />
                   <Route path="/staff-reports" element={<StaffReports />} />
                   <Route path="/attendance" element={<Attendance />} />
                   <Route path="/work-locations" element={<WorkLocations />} />
