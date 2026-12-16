@@ -571,6 +571,7 @@ export interface CatalogProduct {
   price: number;
   billing_cycle: string | null;
   needs_domain: boolean;
+  free_domain: boolean;
 }
 
 export interface CatalogGroup {

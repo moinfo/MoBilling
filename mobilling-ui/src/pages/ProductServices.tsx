@@ -179,6 +179,7 @@ export default function ProductServices() {
             server_id: editing.server_id || null,
             cpanel_package: editing.cpanel_package || '',
             auto_provision: editing.auto_provision ?? true,
+            free_domain: editing.free_domain ?? false,
           } : undefined}
           onSubmit={handleSubmit}
           loading={createMutation.isPending || updateMutation.isPending}

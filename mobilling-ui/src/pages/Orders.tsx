@@ -156,7 +156,11 @@ function ProductOrderForm({ clientId }: { clientId: string }) {
     if (!product) return 0;
     let total = product.price;
     if (needsDomain && domainMode !== 'existing' && tldRow) {
-      total += (domainMode === 'register' ? tldRow.register_price : tldRow.transfer_price) * years;
+      let domainTotal = (domainMode === 'register' ? tldRow.register_price : tldRow.transfer_price) * years;
+      if (domainMode === 'register' && product.free_domain) {
+        domainTotal = Math.max(domainTotal - tldRow.register_price, 0);
+      }
+      total += domainTotal;
       total += domainAddons.filter((a) => domainAddonIds.includes(a.id) && !a.is_free)
         .reduce((s, a) => s + Number(a.price), 0);
     }
@@ -249,7 +253,7 @@ function ProductOrderForm({ clientId }: { clientId: string }) {
                   group: g.name,
                   items: g.products.map((p) => ({
                     value: p.id,
-                    label: `${p.name} — ${formatCurrency(p.price)}${p.billing_cycle ? ` / ${p.billing_cycle}` : ''}`,
+                    label: `${p.name} — ${formatCurrency(p.price)}${p.billing_cycle ? ` / ${p.billing_cycle}` : ''}${p.free_domain ? ' (free domain)' : ''}`,
                   })),
                 }))}
                 leftSection={<IconPackage size={16} />}
@@ -283,8 +287,12 @@ function ProductOrderForm({ clientId }: { clientId: string }) {
                         value={years} onChange={(v) => setYears(Number(v) || 1)}
                       />
                       {tldRow && (
-                        <Badge variant="light" mb={6}>
-                          .{tldRow.tld}: {formatCurrency(domainMode === 'register' ? tldRow.register_price : tldRow.transfer_price)}/yr
+                        <Badge variant="light" mb={6} color={domainMode === 'register' && product?.free_domain ? 'teal' : undefined}>
+                          .{tldRow.tld}: {domainMode === 'register' && product?.free_domain
+                            ? (years > 1
+                                ? `FREE (year 1) + ${formatCurrency(tldRow.register_price)} × ${years - 1} extra yr`
+                                : 'FREE (year 1)')
+                            : `${formatCurrency(domainMode === 'register' ? tldRow.register_price : tldRow.transfer_price)}/yr`}
                         </Badge>
                       )}
                       {domain.includes('.') && !tldRow && tlds.length > 0 && (

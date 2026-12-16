@@ -83,6 +83,7 @@ class PortalOrderController extends Controller
                     'price'         => (float) $p->price,
                     'billing_cycle' => $p->billing_cycle,
                     'needs_domain'  => $p->provisioning_type === 'whm_cpanel',
+                    'free_domain'   => (bool) $p->free_domain,
                 ])->values(),
             ])
             ->sortBy([['order', 'asc'], ['name', 'asc']])
@@ -488,6 +489,11 @@ class PortalOrderController extends Controller
             if ($domainPricing && in_array($mode, ['register', 'transfer'])) {
                 $unit = (float) ($mode === 'register' ? $domainPricing->register_price : $domainPricing->transfer_price);
                 $domainPrice = round($unit * $years, 2);
+                // Free-domain product: only the first year of a NEW registration is
+                // waived — renewals (year 2 onward) and transfers are charged normally.
+                if ($mode === 'register' && $product->free_domain) {
+                    $domainPrice = max(round($domainPrice - $unit, 2), 0.0);
+                }
             }
             $addonsPrice = round((float) $addons->sum(fn ($a) => $a->is_free ? 0 : $a->price), 2);
 

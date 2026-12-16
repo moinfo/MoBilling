@@ -24,6 +24,7 @@ export interface ProductService {
   clients_count?: number;
   auto_provision: boolean;
   portal_visible: boolean;
+  free_domain: boolean;
   managed_by_platform: boolean;
   created_at: string;
 }
@@ -48,6 +49,7 @@ export interface ProductServiceFormData {
   linode_image?: string | null;
   auto_provision?: boolean;
   portal_visible?: boolean;
+  free_domain?: boolean;
 }
 
 export const getProductServices = (params?: { search?: string; type?: string; page?: number; active_only?: boolean; per_page?: number }) =>

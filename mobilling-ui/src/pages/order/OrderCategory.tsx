@@ -144,7 +144,11 @@ export default function OrderCategory() {
     let total = Number(selected.price);
     if (selected.needs_domain && domainMode !== 'existing' && activeTld) {
       const unit = domainMode === 'register' ? activeTld.register_price : activeTld.transfer_price;
-      total += Number(unit) * years;
+      let domainTotal = Number(unit) * years;
+      if (domainMode === 'register' && selected.free_domain) {
+        domainTotal = Math.max(domainTotal - Number(activeTld.register_price), 0);
+      }
+      total += domainTotal;
     }
     total += domainAddons
       .filter((a) => domainAddonIds.includes(a.id) && !a.is_free)
@@ -300,7 +304,9 @@ export default function OrderCategory() {
                     <Text className={classes.pricePeriod}>{cycleLabel(product.billing_cycle)}</Text>
                   </Group>
                   {product.needs_domain && (
-                    <Badge size="sm" variant="light" mt="xs">Needs a domain</Badge>
+                    <Badge size="sm" variant="light" mt="xs" color={product.free_domain ? 'teal' : undefined}>
+                      {product.free_domain ? 'Free domain included' : 'Needs a domain'}
+                    </Badge>
                   )}
                   <List
                     spacing={4}
@@ -405,7 +411,12 @@ export default function OrderCategory() {
                     value={years}
                     onChange={(v) => setYears(Number(v) || 1)}
                   />
-                  {activeTld && (
+                  {activeTld && domainMode === 'register' && selected?.free_domain && (
+                    <Text size="sm" c="teal" fw={600} mt={6}>
+                      Year 1: FREE{years > 1 ? ` — then ${formatTsh(Number(activeTld.register_price))} × ${years - 1} extra year${years > 2 ? 's' : ''}` : ''}
+                    </Text>
+                  )}
+                  {activeTld && !(domainMode === 'register' && selected?.free_domain) && (
                     <Text size="sm" c="dimmed" mt={6}>
                       {formatTsh(
                         (domainMode === 'register'

@@ -95,6 +95,7 @@ export default function ProductServiceForm({ initialValues, onSubmit, loading }:
       linode_region: null,
       linode_image: '',
       auto_provision: true,
+      free_domain: false,
     },
     validate: {
       name: (v) => (v.length > 0 ? null : 'Name is required'),
@@ -308,6 +309,11 @@ export default function ProductServiceForm({ initialValues, onSubmit, loading }:
                   label="Auto-provision on activation"
                   description="Create the cPanel account automatically when the subscription becomes active (first payment)"
                   {...form.getInputProps('auto_provision', { type: 'checkbox' })}
+                />
+                <Switch
+                  label="Free domain included"
+                  description="Waives the first year's registration price when a new .tz domain is ordered together with this product (renewals are still charged normally)"
+                  {...form.getInputProps('free_domain', { type: 'checkbox' })}
                 />
                 {serverOptions.length === 0 && (
                   <Text size="xs" c="orange">No active WHM servers — add one in Settings → Hosting Servers first.</Text>

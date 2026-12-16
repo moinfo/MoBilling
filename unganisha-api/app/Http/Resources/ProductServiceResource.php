@@ -30,6 +30,7 @@ class ProductServiceResource extends JsonResource
             'linode_image' => $this->linode_image,
             'auto_provision' => $this->auto_provision,
             'portal_visible' => $this->portal_visible,
+            'free_domain' => $this->free_domain,
             'managed_by_platform' => (bool) $this->managed_by_platform,
             // Only present on the index listing (withCount/addSelect there);
             // null here just means "not computed for this request", not zero.

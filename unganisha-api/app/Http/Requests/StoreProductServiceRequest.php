@@ -88,6 +88,9 @@ class StoreProductServiceRequest extends FormRequest
             'linode_image' => 'nullable|string|max:60',
             'auto_provision' => 'nullable|boolean',
             'portal_visible' => 'nullable|boolean',
+            // A free domain (1 year of registration waived) only makes sense bundled
+            // with a hosting-type product — enforced here, not just by convention.
+            'free_domain' => 'nullable|boolean|prohibited_unless:provisioning_type,whm_cpanel',
         ];
     }
 }

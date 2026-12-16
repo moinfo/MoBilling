@@ -6,6 +6,8 @@ use Illuminate\Support\Facades\Schedule;
 Schedule::command('license:check')->dailyAt('05:00')->withoutOverlapping();
 Schedule::command('hosting:reconcile')->dailyAt('05:30')->withoutOverlapping();
 Schedule::command('domains:sync')->dailyAt('05:45')->withoutOverlapping();
+// One-off promo cleanup (see command docblock) — self-limiting, safe to leave scheduled.
+Schedule::command('domains:revert-tz-promo-pricing')->dailyAt('00:05')->timezone('Africa/Dar_es_Salaam')->withoutOverlapping();
 Schedule::command('linode:sync-status')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('namecom:sync-domains')->dailyAt('03:30')->withoutOverlapping();
 // After hosting:reconcile has refreshed disk usage into meta.
