@@ -8,11 +8,12 @@ use Illuminate\Console\Command;
 
 /**
  * One-off promo cleanup: co.tz and friends were discounted 19,999 -> 18,750
- * (register price only) for Moinfotech, running to 2027-01-15. This reverts
- * it once that date has passed. Safe to leave scheduled indefinitely — it
- * no-ops every day until the date gate opens, and only touches rows still
- * sitting at the exact promo price, so a manual price change in the
- * meantime is never clobbered.
+ * for NEW registrations only (register price — renew price is untouched, so
+ * an existing customer always renews at 19,999) for Moinfotech, running to
+ * 2027-01-15. This reverts register_price once that date has passed. Safe
+ * to leave scheduled indefinitely — it no-ops every day until the date gate
+ * opens, and only touches rows still sitting at the exact promo price, so a
+ * manual price change in the meantime is never clobbered.
  */
 class RevertTzDomainPromoPricing extends Command
 {
