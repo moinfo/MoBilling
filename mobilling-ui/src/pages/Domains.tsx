@@ -237,14 +237,16 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
 
   const deleteExpired = (d: DomainRecord) => {
     modals.openConfirmModal({
-      title: 'Remove expired domain',
+      title: 'Cancel this domain',
       children: (
         <Text size="sm">
-          Remove <b>{d.name}</b> from our records{d.hosting_plan ? ` — its tracked hosting plan (${d.hosting_plan.name}) will be removed too` : ''}?
-          This only touches our own bookkeeping — the registry/real hosting server are never changed.
+          Mark <b>{d.name}</b> as cancelled — the client has confirmed they won't renew
+          {d.hosting_plan ? `, so its tracked hosting plan (${d.hosting_plan.name}) will be removed too` : ''}.
+          It moves to the Archived Domains page. This only touches our own bookkeeping — the
+          registry/real hosting server are never changed.
         </Text>
       ),
-      labels: { confirm: 'Remove', cancel: 'Cancel' },
+      labels: { confirm: 'Cancel This Domain', cancel: 'Back' },
       confirmProps: { color: 'red' },
       onConfirm: async () => {
         setDeletingId(d.id);
@@ -254,7 +256,7 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
           qc.invalidateQueries({ queryKey: ['domain-stats'] });
           notifications.show({ message: res.data.message, color: 'green' });
         } catch (e: any) {
-          notifications.show({ message: e?.response?.data?.message ?? 'Could not remove the domain.', color: 'red' });
+          notifications.show({ message: e?.response?.data?.message ?? 'Could not cancel the domain.', color: 'red' });
         } finally {
           setDeletingId(null);
         }
@@ -688,8 +690,8 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
                               </ActionIcon>
                             </Tooltip>
                           )}
-                          {can('domains.delete') && d.status === 'expired' && (
-                            <Tooltip label="Remove this expired domain (admin only)">
+                          {can('domains.delete') && !['cancelled', 'transferred_out'].includes(d.status) && (
+                            <Tooltip label="Cancel — client confirmed not renewing (admin only)">
                               <ActionIcon variant="light" color="red" loading={deletingId === d.id} onClick={() => deleteExpired(d)}>
                                 <IconTrash size={15} />
                               </ActionIcon>

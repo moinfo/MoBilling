@@ -899,23 +899,19 @@ class DomainController extends Controller
     }
 
     /**
-     * Remove an EXPIRED domain from our own records — admin-only
-     * (domains.delete), and only for status='expired', not any domain, so
-     * this can't be used to wipe an active/pending one by mistake. Never
-     * touches the registry (it already lapsed there on its own) or any
-     * real hosting server — only MoBilling's own bookkeeping:
-     *   - the Domain row itself is marked 'cancelled' (not hard-deleted —
-     *     this table has no soft-delete column, and other rows reference
-     *     it by name in free text/logs, so a real SQL delete would lose
-     *     history for no real benefit over the status that already keeps
-     *     it out of every active/expired view);
-     *   - any tracked hosting/email plan for the same client+domain is
-     *     soft-deleted (ClientSubscription does support that).
+     * Marks a domain — expired or still live — as cancelled: the client
+     * has confirmed they won't renew. Removes any tracked hosting/email
+     * plan for it too. Bookkeeping only: never touches the real registry
+     * or hosting server. Originally "remove an expired domain" only; staff
+     * asked for the same action on a domain that's still active but the
+     * client has already given up on, so the status==='expired' guard was
+     * dropped — cancelled/transferred_out are the only statuses it refuses
+     * (already done, or never really ours to begin with).
      */
     public function destroy(Domain $domain)
     {
-        if ($domain->status !== 'expired') {
-            return response()->json(['message' => 'Only an expired domain can be removed this way.'], 422);
+        if (in_array($domain->status, ['cancelled', 'transferred_out'], true)) {
+            return response()->json(['message' => "{$domain->name} is already {$domain->status}."], 422);
         }
 
         $hostingRemoved = 0;
@@ -940,7 +936,7 @@ class DomainController extends Controller
         });
 
         return response()->json([
-            'message' => "{$domain->name} removed" . ($hostingRemoved > 0 ? " — {$hostingRemoved} tracked hosting/email plan(s) removed too." : '.'),
+            'message' => "{$domain->name} cancelled" . ($hostingRemoved > 0 ? " — {$hostingRemoved} tracked hosting/email plan(s) removed too." : '.'),
         ]);
     }
 
