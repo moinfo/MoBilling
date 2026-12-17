@@ -624,7 +624,11 @@ class DomainController extends Controller
             return response()->json(['message' => 'This tenant is not on the FRED/TZNIC registrar.'], 422);
         }
 
-        $registry = collect($driver->listAll())->keyBy(fn ($r) => strtolower($r['name']));
+        try {
+            $registry = collect($driver->listAll())->keyBy(fn ($r) => strtolower($r['name']));
+        } catch (\App\Exceptions\RegistrarApiException $e) {
+            return response()->json(['message' => 'Could not list the registry: ' . $e->getMessage()], 422);
+        }
         $known = Domain::withoutGlobalScopes()
             ->whereIn('name', $registry->keys())
             ->whereNotIn('status', ['cancelled', 'transferred_out'])

@@ -129,7 +129,21 @@ class FredHttpDriver implements RegistrarDriver
     {
         $all = [];
         $path = '/api/domains/';
+        // Guards against a bridge pagination bug seen live: 'next' pointed at
+        // the same page forever (e.g. always "?page=2"), which turned this
+        // into an infinite loop — 120k+ identical requests logged in minutes
+        // before a stuck worker was killed by hand. Both a repeat-path check
+        // and a hard page cap, since either alone depends on the bug staying
+        // exactly this shape.
+        $seenPaths = [];
+        $maxPages = 500;
+        $pages = 0;
         while ($path) {
+            if (isset($seenPaths[$path]) || ++$pages > $maxPages) {
+                throw new RegistrarApiException('listAll', 'Registry pagination did not terminate — the bridge kept returning a page already fetched.');
+            }
+            $seenPaths[$path] = true;
+
             // Seen transiently fail on an otherwise-fine page under load;
             // one retry clears it rather than losing the rest of the list.
             try {
