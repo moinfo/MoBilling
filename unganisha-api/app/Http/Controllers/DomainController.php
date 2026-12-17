@@ -241,14 +241,25 @@ class DomainController extends Controller
             ->groupBy(fn ($s) => $s->client_id . '|' . strtolower((string) $s->label));
         $chosenHostingSubId = [];
         $page->getCollection()->each(function ($d) use ($hostingSubs, &$chosenHostingSubId) {
-            $sub = ($hostingSubs->get($d->client_id . '|' . strtolower($d->name)) ?? collect())
-                ->sortByDesc('expire_date')->first();
+            $allSubs = ($hostingSubs->get($d->client_id . '|' . strtolower($d->name)) ?? collect())
+                ->sortByDesc('expire_date')->values();
+            $sub = $allSubs->first();
             $d->setAttribute('hosting_plan', $sub ? [
                 'name'        => $sub->productService->name,
                 'category'    => $sub->productService->category,
                 'status'      => $sub->status,
                 'expire_date' => $sub->expire_date?->format('Y-m-d'),
             ] : null);
+            // Every tracked plan, not just the furthest-dated one — a
+            // domain can owe both a web hosting plan AND a separate email
+            // plan at once (confirmed live: sephilsapphire.co.tz has both
+            // "System Web Hosting Package" and "Business Email Starter").
+            $d->setAttribute('hosting_plans', $allSubs->map(fn ($s) => [
+                'name'        => $s->productService->name,
+                'category'    => $s->productService->category,
+                'status'      => $s->status,
+                'expire_date' => $s->expire_date?->format('Y-m-d'),
+            ])->values()->all());
             if ($sub) {
                 $chosenHostingSubId[$d->id] = $sub->id;
             }

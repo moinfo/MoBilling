@@ -630,26 +630,28 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
                       </Table.Td>
                       <Table.Td><Text size="sm">{d.client?.name ?? '—'}</Text></Table.Td>
                       <Table.Td>
-                        {d.hosting_plan ? (
-                          <Stack gap={2}>
-                            <Group gap={4} wrap="nowrap">
-                              <Tooltip label={`${d.hosting_plan.category} — ${d.hosting_plan.status}`}>
-                                <Badge size="sm" variant="light" color={d.hosting_plan.status === 'suspended' ? 'orange' : 'teal'}>
-                                  {d.hosting_plan.name}
-                                </Badge>
-                              </Tooltip>
-                              {can('domains.delete') && (
-                                <Tooltip label="Cancel this hosting/email plan only — the domain itself is unaffected">
-                                  <ActionIcon size="xs" variant="subtle" color="red" loading={cancellingHostingId === d.id} onClick={() => cancelHostingOnly(d)}>
-                                    <IconX size={12} />
-                                  </ActionIcon>
+                        {d.hosting_plans.length > 0 ? (
+                          <Stack gap={4}>
+                            {d.hosting_plans.map((plan) => (
+                              <Group key={plan.name + plan.category} gap={2} wrap="nowrap">
+                                <Tooltip label={`${plan.category} — ${plan.status}`}>
+                                  <Badge size="sm" variant="light" color={plan.status === 'suspended' ? 'orange' : 'teal'}>
+                                    {plan.name}
+                                  </Badge>
                                 </Tooltip>
-                              )}
-                            </Group>
-                            {d.hosting_plan.expire_date && (
-                              <Text size="xs" c={hostingDateMismatch ? 'red' : 'dimmed'} fw={hostingDateMismatch ? 600 : undefined}>
-                                {dayjs(d.hosting_plan.expire_date).format('D MMM YYYY')}
-                              </Text>
+                                {plan.expire_date && (
+                                  <Text size="xs" c={hostingDateMismatch ? 'red' : 'dimmed'} fw={hostingDateMismatch ? 600 : undefined}>
+                                    {dayjs(plan.expire_date).format('D MMM YYYY')}
+                                  </Text>
+                                )}
+                              </Group>
+                            ))}
+                            {can('domains.delete') && (
+                              <Tooltip label="Cancel all tracked hosting/email plan(s) for this domain — the domain itself is unaffected">
+                                <ActionIcon size="xs" variant="subtle" color="red" loading={cancellingHostingId === d.id} onClick={() => cancelHostingOnly(d)} w="fit-content">
+                                  <IconX size={12} />
+                                </ActionIcon>
+                              </Tooltip>
                             )}
                           </Stack>
                         ) : (

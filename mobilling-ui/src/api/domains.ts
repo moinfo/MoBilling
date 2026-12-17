@@ -29,8 +29,10 @@ export interface DomainRecord {
     total: number;
     due_date: string | null;
   }[];
-  /** Hosting/email plan tracked for this domain (same client + label match a renewal would bundle), if any. */
+  /** Hosting/email plan tracked for this domain (same client + label match a renewal would bundle), if any — the single furthest-dated one, kept for other features. */
   hosting_plan: { name: string; category: string; status: string; expire_date: string | null } | null;
+  /** Every hosting/email plan tracked for this domain — a domain can owe both a web hosting plan and a separate email plan at once. */
+  hosting_plans: { name: string; category: string; status: string; expire_date: string | null }[];
   /** Staff has manually reviewed this domain + its hosting and confirmed it's correct. */
   verified_at: string | null;
   verified_by: string | null;
