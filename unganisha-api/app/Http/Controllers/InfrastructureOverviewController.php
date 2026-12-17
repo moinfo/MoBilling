@@ -94,8 +94,18 @@ class InfrastructureOverviewController extends Controller
                 || str_contains(strtolower((string) $r['client']), $s));
         }
 
-        // Soonest-expiring (or already past due) first — no expiry at all last.
-        $all = $all->sortBy(fn ($r) => $r['expires_at'] ?? '9999-99-99')->values();
+        // Default: soonest-expiring (or already past due) first, no expiry
+        // at all last. Staff can switch to any other column explicitly.
+        $sortable = ['server', 'label', 'client', 'expires_at', 'status'];
+        $sortBy = in_array($request->sort_by, $sortable, true) ? $request->sort_by : 'expires_at';
+        $sortDir = $request->sort_dir === 'desc' ? 'desc' : 'asc';
+
+        $all = $all->sortBy(function ($r) use ($sortBy) {
+            if ($sortBy === 'expires_at') {
+                return $r['expires_at'] ?? '9999-99-99';
+            }
+            return strtolower((string) ($r[$sortBy] ?? ''));
+        }, SORT_REGULAR, $sortDir === 'desc')->values();
 
         $perPage = min((int) $request->get('per_page', 20), 100);
         $page = max((int) $request->get('page', 1), 1);

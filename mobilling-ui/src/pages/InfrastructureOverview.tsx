@@ -3,7 +3,7 @@ import {
   Title, Stack, Group, Table, Badge, Text, Paper, Select, TextInput, Loader, Center, Pagination, Anchor, Tooltip,
 } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
-import { IconSearch, IconExternalLink } from '@tabler/icons-react';
+import { IconSearch, IconExternalLink, IconArrowsSort, IconArrowUp, IconArrowDown } from '@tabler/icons-react';
 import { useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { getInfrastructureOverview } from '../api/infrastructure';
@@ -18,14 +18,51 @@ function ExpiryText({ date }: { date: string | null | undefined }) {
 
 const SERVER_COLORS: Record<string, string> = { Linode: 'cyan' };
 
+function SortableHeader({ column, label, sortBy, sortDir, onSort }: {
+  column: string;
+  label: string;
+  sortBy: string;
+  sortDir: 'asc' | 'desc';
+  onSort: (column: string) => void;
+}) {
+  const icon = sortBy !== column
+    ? <IconArrowsSort size={14} style={{ opacity: 0.4 }} />
+    : sortDir === 'asc'
+      ? <IconArrowUp size={14} />
+      : <IconArrowDown size={14} />;
+
+  return (
+    <Table.Th style={{ cursor: 'pointer', userSelect: 'none' }} onClick={() => onSort(column)}>
+      <Group gap={4} wrap="nowrap">
+        {label}
+        {icon}
+      </Group>
+    </Table.Th>
+  );
+}
+
 export default function InfrastructureOverview() {
   const navigate = useNavigate();
   const [platformFilter, setPlatformFilter] = useState('');
   const [domainTrackedFilter, setDomainTrackedFilter] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [sortBy, setSortBy] = useState('expires_at');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
 
-  const params: Record<string, string> = { page: String(page), per_page: '50' };
+  const toggleSort = (column: string) => {
+    if (sortBy === column) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(column);
+      setSortDir('asc');
+    }
+    setPage(1);
+  };
+
+  const params: Record<string, string> = {
+    page: String(page), per_page: '50', sort_by: sortBy, sort_dir: sortDir,
+  };
   if (platformFilter) params.platform = platformFilter;
   if (domainTrackedFilter) params.domain_tracked = domainTrackedFilter;
   if (search) params.search = search;
@@ -82,12 +119,12 @@ export default function InfrastructureOverview() {
             <Table striped highlightOnHover verticalSpacing="xs">
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th>Server</Table.Th>
-                  <Table.Th>Domain / Label</Table.Th>
-                  <Table.Th>Client</Table.Th>
+                  <SortableHeader column="server" label="Server" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
+                  <SortableHeader column="label" label="Domain / Label" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
+                  <SortableHeader column="client" label="Client" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
                   <Table.Th>Plan</Table.Th>
-                  <Table.Th>Status</Table.Th>
-                  <Table.Th>Expires</Table.Th>
+                  <SortableHeader column="status" label="Status" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
+                  <SortableHeader column="expires_at" label="Expires" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
                   <Table.Th>Our domain?</Table.Th>
                   <Table.Th></Table.Th>
                 </Table.Tr>
@@ -107,7 +144,13 @@ export default function InfrastructureOverview() {
                     <Table.Td><Text size="sm">{r.client ?? '—'}</Text></Table.Td>
                     <Table.Td><Text size="xs" c="dimmed">{r.plan ?? '—'}</Text></Table.Td>
                     <Table.Td><Badge size="sm" variant="light">{r.status}</Badge></Table.Td>
-                    <Table.Td><ExpiryText date={r.expires_at} /></Table.Td>
+                    <Table.Td>
+                      {!r.client && !r.expires_at ? (
+                        <Badge size="xs" variant="light" color="gray">Internal</Badge>
+                      ) : (
+                        <ExpiryText date={r.expires_at} />
+                      )}
+                    </Table.Td>
                     <Table.Td>
                       {r.domain_tracked ? (
                         <Badge size="xs" variant="light" color="teal">Yes</Badge>
