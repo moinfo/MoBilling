@@ -1530,7 +1530,7 @@ function AssignHostingModal({ domain, onClose }: { domain: DomainRecord | null; 
   });
   const productOptions = ((productsData as any)?.data?.data ?? [])
     .filter((p: any) => p.category === 'Web Hosting' || p.category === 'Business E-mail')
-    .map((p: any) => ({ value: p.id, label: `${p.name} — ${p.category}` }));
+    .map((p: any) => ({ value: p.id, label: `${p.name} — ${p.category} (${formatCurrency(p.price)})` }));
 
   const mutation = useMutation({
     mutationFn: () => assignHostingToDomain(domain!.id, {
