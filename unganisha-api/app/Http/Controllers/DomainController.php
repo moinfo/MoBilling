@@ -239,7 +239,8 @@ class DomainController extends Controller
             ->with('productService:id,name,category')
             ->get()
             ->groupBy(fn ($s) => $s->client_id . '|' . strtolower((string) $s->label));
-        $page->getCollection()->each(function ($d) use ($hostingSubs) {
+        $chosenHostingSubId = [];
+        $page->getCollection()->each(function ($d) use ($hostingSubs, &$chosenHostingSubId) {
             $sub = ($hostingSubs->get($d->client_id . '|' . strtolower($d->name)) ?? collect())
                 ->sortByDesc('expire_date')->first();
             $d->setAttribute('hosting_plan', $sub ? [
@@ -248,6 +249,37 @@ class DomainController extends Controller
                 'status'      => $sub->status,
                 'expire_date' => $sub->expire_date?->format('Y-m-d'),
             ] : null);
+            if ($sub) {
+                $chosenHostingSubId[$d->id] = $sub->id;
+            }
+        });
+
+        // Every real invoice touching this domain — its own renewal AND,
+        // separately, whatever its tracked hosting plan is billed on
+        // (confirmed live: cahctz.com has two unpaid invoices, INV-2026-0356
+        // for the domain and INV-2026-0363 for hosting — latest_invoice
+        // alone only ever showed the domain's own one).
+        $hostingInvoiceLogs = empty($chosenHostingSubId) ? collect() : \App\Models\RecurringInvoiceLog::withoutGlobalScopes()
+            ->whereIn('client_subscription_id', array_values($chosenHostingSubId))
+            ->whereHas('document', fn ($q) => $q->whereIn('status', ['sent', 'overdue', 'partial', 'paid']))
+            ->with('document:id,document_number,status,total,due_date')
+            ->get()
+            ->groupBy('client_subscription_id');
+        $page->getCollection()->each(function ($d) use ($chosenHostingSubId, $hostingInvoiceLogs) {
+            $invoices = collect([$d->latest_invoice])->filter();
+            foreach (($hostingInvoiceLogs->get($chosenHostingSubId[$d->id] ?? null) ?? collect()) as $log) {
+                if (!$log->document) {
+                    continue;
+                }
+                $invoices->push([
+                    'id'       => $log->document->id,
+                    'number'   => $log->document->document_number,
+                    'status'   => $log->document->status,
+                    'total'    => (float) $log->document->total,
+                    'due_date' => $log->document->due_date,
+                ]);
+            }
+            $d->setAttribute('invoices', $invoices->unique('id')->values()->all());
         });
 
         return response()->json(['data' => $page]);

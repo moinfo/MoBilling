@@ -21,6 +21,14 @@ export interface DomainRecord {
     total: number;
     due_date: string | null;
   } | null;
+  /** Every real (sent/overdue/partial/paid) invoice touching this domain — its own renewal AND its tracked hosting plan's own invoice, if billed separately (e.g. cahctz.com: domain and hosting each have their own unpaid invoice). */
+  invoices: {
+    id: string;
+    number: string;
+    status: 'draft' | 'sent' | 'paid' | 'cancelled' | 'overdue' | string;
+    total: number;
+    due_date: string | null;
+  }[];
   /** Hosting/email plan tracked for this domain (same client + label match a renewal would bundle), if any. */
   hosting_plan: { name: string; category: string; status: string; expire_date: string | null } | null;
   /** Staff has manually reviewed this domain + its hosting and confirmed it's correct. */

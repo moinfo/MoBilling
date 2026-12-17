@@ -704,16 +704,21 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
                       </Table.Td>
                       <Table.Td>
                         <Group gap={4} wrap="nowrap">
-                          {d.latest_invoice ? (
-                            <Tooltip label={`${formatCurrency(d.latest_invoice.total)}${d.latest_invoice.due_date ? ` — due ${d.latest_invoice.due_date}` : ''} — click to view`}>
-                              <Badge
-                                size="sm" variant="light" color={INVOICE_STATUS_COLOR[d.latest_invoice.status] ?? 'gray'}
-                                style={{ cursor: 'pointer' }}
-                                onClick={() => setViewInvoiceId(d.latest_invoice!.id)}
-                              >
-                                {d.latest_invoice.number} · {d.latest_invoice.status}
-                              </Badge>
-                            </Tooltip>
+                          {d.invoices.length > 0 ? (
+                            d.invoices.map((inv, i) => (
+                              <Group key={inv.id} gap={4} wrap="nowrap">
+                                {i > 0 && <Text size="sm" c="dimmed">,</Text>}
+                                <Tooltip label={`${formatCurrency(inv.total)}${inv.due_date ? ` — due ${inv.due_date}` : ''} — click to view`}>
+                                  <Badge
+                                    size="sm" variant="light" color={INVOICE_STATUS_COLOR[inv.status] ?? 'gray'}
+                                    style={{ cursor: 'pointer' }}
+                                    onClick={() => setViewInvoiceId(inv.id)}
+                                  >
+                                    {inv.number} · {inv.status}
+                                  </Badge>
+                                </Tooltip>
+                              </Group>
+                            ))
                           ) : (
                             <Text size="sm" c="dimmed">No invoice</Text>
                           )}
