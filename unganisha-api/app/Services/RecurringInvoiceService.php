@@ -27,6 +27,16 @@ class RecurringInvoiceService
         'yearly' => '1 year',
     ];
 
+    // Yearly subscriptions are invoiced on the same lead time as domain
+    // renewals (ProcessDomainRenewals --window, default 45) so a hosting
+    // package bundled with a domain on the same expiry date gets its
+    // renewal invoice around the same time instead of up to two weeks
+    // later. Shorter cycles keep the original 30-day lead — 45 days ahead
+    // of a 30-day monthly cycle would invoice the next period before the
+    // current one even ends.
+    private const LEAD_DAYS_YEARLY = 45;
+    private const LEAD_DAYS_DEFAULT = 30;
+
     public function processAll(): array
     {
         $invoices = $this->processUpcomingBills();
@@ -42,13 +52,13 @@ class RecurringInvoiceService
     }
 
     /**
-     * Find active subscriptions whose next bill date falls within 30 days,
+     * Find active subscriptions whose next bill date falls within the lead
+     * window (45 days for yearly, 30 for shorter cycles — see LEAD_DAYS_*),
      * group by client, and create one invoice per client.
      */
     private function processUpcomingBills(): array
     {
         $today = Carbon::today();
-        $targetDate = $today->copy()->addDays(30);
         $count = 0;
         $failed = 0;
 
@@ -69,13 +79,17 @@ class RecurringInvoiceService
             )
             ->get();
 
-        // Calculate next bill date for each subscription and filter to 30-day window
+        // Calculate next bill date for each subscription and filter to its lead window.
         $dueSubscriptions = [];
         foreach ($subscriptions as $sub) {
-            $interval = self::CYCLE_INTERVALS[$sub->productService->billing_cycle] ?? null;
+            $cycle = $sub->productService->billing_cycle;
+            $interval = self::CYCLE_INTERVALS[$cycle] ?? null;
             if (!$interval) {
                 continue;
             }
+
+            $leadDays = $cycle === 'yearly' ? self::LEAD_DAYS_YEARLY : self::LEAD_DAYS_DEFAULT;
+            $targetDate = $today->copy()->addDays($leadDays);
 
             $nextBillDate = $this->calculateNextBillDate($sub->start_date, $interval, $today);
             if (!$nextBillDate || $nextBillDate->gt($targetDate)) {
