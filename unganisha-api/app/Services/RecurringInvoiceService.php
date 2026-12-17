@@ -344,16 +344,33 @@ class RecurringInvoiceService
                 ]);
             }
 
-            RecurringInvoiceLog::withoutGlobalScopes()->create([
-                'tenant_id'              => $sub->tenant_id,
-                'client_id'              => $sub->client_id,
-                'product_service_id'     => $sub->product_service_id,
-                'client_subscription_id' => $sub->id,
-                'document_id'            => $document->id,
-                'next_bill_date'         => $window['dueDate'],
-                'invoice_created_at'     => now(),
-                'reminders_sent'         => [],
-            ]);
+            // updateOrCreate, not create(): recurring_invoice_logs has a
+            // real unique constraint on (tenant_id, client_id,
+            // product_service_id, next_bill_date) — a subscription whose
+            // own expire_date/billing cycle hasn't actually advanced since
+            // an earlier (now possibly stale/non-current) invoice still has
+            // a row with the SAME next_bill_date, so a plain create() here
+            // throws a duplicate-key error. Confirmed live for cahctz.com's
+            // hosting subscription: already logged once against
+            // INV-2026-0363, a second append attempt (this same next_bill_
+            // date) failed with SQLSTATE 23000 on recurring_log_unique.
+            // Caller already checked hasCurrentInvoice() before calling
+            // this, so getting here at all means the old log's invoice is
+            // no longer current — safe to just repoint it.
+            RecurringInvoiceLog::withoutGlobalScopes()->updateOrCreate(
+                [
+                    'tenant_id'          => $sub->tenant_id,
+                    'client_id'          => $sub->client_id,
+                    'product_service_id' => $sub->product_service_id,
+                    'next_bill_date'     => $window['dueDate'],
+                ],
+                [
+                    'client_subscription_id' => $sub->id,
+                    'document_id'            => $document->id,
+                    'invoice_created_at'     => now(),
+                    'reminders_sent'         => [],
+                ],
+            );
         });
     }
 
