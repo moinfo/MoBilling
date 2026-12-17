@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   Title, Stack, Group, Table, Badge, ActionIcon, Tooltip, Text, Paper, Select,
   TextInput, Loader, Center, Drawer, Modal, Button, Pagination, Code, NumberInput,
-  Alert, CopyButton, SimpleGrid, ThemeIcon, Switch, Anchor, Collapse,
+  Alert, CopyButton, SimpleGrid, ThemeIcon, Switch, Anchor, Collapse, Checkbox,
 } from '@mantine/core';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -22,6 +22,7 @@ import {
   getDomainRegistryGap,
 } from '../api/domains';
 import { getClients } from '../api/clients';
+import { getProductServices } from '../api/productServices';
 import DomainSuggestPanel from '../components/DomainSuggestPanel';
 import NameComManager from '../components/NameComManager';
 import NameComBulkRunModal from '../components/NameComBulkRunModal';
@@ -866,6 +867,17 @@ function OrderWizard({ opened, onClose, prefillName = '', prefillExisting }: {
   const [existingRegistrar, setExistingRegistrar] = useState<'tznic' | 'external'>('external');
   const [existingExpiry, setExistingExpiry] = useState<Date | null>(null);
   const [existingNotes, setExistingNotes] = useState('');
+  const [withHosting, setWithHosting] = useState(false);
+  const [hostingProductId, setHostingProductId] = useState<string | null>(null);
+
+  const { data: hostingProductsData } = useQuery({
+    queryKey: ['hosting-products-for-existing-domain'],
+    queryFn: () => getProductServices({ type: 'service', active_only: true, per_page: 200 }),
+    enabled: opened && action === 'existing' && withHosting,
+  });
+  const hostingProductOptions = ((hostingProductsData as any)?.data?.data ?? [])
+    .filter((p: any) => p.category === 'Web Hosting' || p.category === 'Business E-mail')
+    .map((p: any) => ({ value: p.id, label: `${p.name} — ${p.category}` }));
 
   useEffect(() => {
     if (!opened || !prefillName) return;
@@ -927,6 +939,7 @@ function OrderWizard({ opened, onClose, prefillName = '', prefillExisting }: {
       registrar: existingRegistrar,
       expires_at: existingExpiry ? dayjs(existingExpiry).format('YYYY-MM-DD') : undefined,
       notes: existingNotes || undefined,
+      hosting_product_id: withHosting && hostingProductId ? hostingProductId : undefined,
     }),
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['domains'] });
@@ -941,13 +954,14 @@ function OrderWizard({ opened, onClose, prefillName = '', prefillExisting }: {
   const handleClose = () => {
     setName(''); setChecked(null); setClientId(null); setYears(1); setAuthInfo('');
     setExistingRegistrar('external'); setExistingExpiry(null); setExistingNotes('');
+    setWithHosting(false); setHostingProductId(null);
     onClose();
   };
 
   const pricing = checked?.pricing;
   const unit = action === 'register' ? pricing?.register_price : action === 'transfer' ? pricing?.transfer_price : undefined;
   const canSubmit = action === 'existing'
-    ? !!(clientId && name.trim())
+    ? !!(clientId && name.trim() && (!withHosting || hostingProductId))
     : clientId && checked && pricing && (action === 'transfer' ? authInfo.trim().length > 0 : checked.available);
 
   return (
@@ -1006,9 +1020,15 @@ function OrderWizard({ opened, onClose, prefillName = '', prefillExisting }: {
               <TextInput label="Notes (optional)" placeholder="e.g. registrar name, reference"
                 value={existingNotes} onChange={(e) => setExistingNotes(e.currentTarget.value)} />
             </Group>
+            <Checkbox label="This client also already has a hosting/email plan for this domain — track it too"
+              checked={withHosting} onChange={(e) => { setWithHosting(e.currentTarget.checked); if (!e.currentTarget.checked) setHostingProductId(null); }} />
+            {withHosting && (
+              <Select label="Hosting / email plan" placeholder="Choose the plan" searchable required
+                data={hostingProductOptions} value={hostingProductId} onChange={setHostingProductId} />
+            )}
             <Alert color="gray" variant="light">
-              This only records the domain against the client for tracking/renewal reminders — no invoice
-              is created and nothing changes at the registry.
+              This only records the domain{withHosting ? ' and plan' : ''} against the client for tracking/renewal
+              reminders — no invoice is created and nothing changes at the registry{withHosting ? ' or hosting server' : ''}.
             </Alert>
           </>
         ) : (

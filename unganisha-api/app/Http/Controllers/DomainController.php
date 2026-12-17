@@ -662,11 +662,18 @@ class DomainController extends Controller
         $tenantId = auth()->user()->tenant_id;
 
         $data = $request->validate([
-            'name'       => ['required', 'string', 'max:255', 'regex:/^[a-z0-9][a-z0-9.-]+\.[a-z.]{2,}$/i', Rule::unique('domains', 'name')->where(fn ($q) => $q->whereNotIn('status', ['cancelled', 'transferred_out']))],
-            'client_id'  => ['required', 'uuid', Rule::exists('clients', 'id')->where('tenant_id', $tenantId)],
-            'registrar'  => ['required', 'in:tznic,external'],
-            'expires_at' => 'nullable|date',
-            'notes'      => 'nullable|string|max:255',
+            'name'               => ['required', 'string', 'max:255', 'regex:/^[a-z0-9][a-z0-9.-]+\.[a-z.]{2,}$/i', Rule::unique('domains', 'name')->where(fn ($q) => $q->whereNotIn('status', ['cancelled', 'transferred_out']))],
+            'client_id'          => ['required', 'uuid', Rule::exists('clients', 'id')->where('tenant_id', $tenantId)],
+            'registrar'          => ['required', 'in:tznic,external'],
+            'expires_at'         => 'nullable|date',
+            'notes'              => 'nullable|string|max:255',
+            // Same "just record it, no invoice" ethos as the domain itself —
+            // this hosting plan already exists for the client, we're only
+            // catching our own bookkeeping up to reality.
+            'hosting_product_id' => [
+                'nullable', 'uuid',
+                Rule::exists('product_services', 'id')->where('tenant_id', $tenantId)->whereIn('category', ['Web Hosting', 'Business E-mail']),
+            ],
         ]);
 
         $name = strtolower($data['name']);
@@ -695,9 +702,24 @@ class DomainController extends Controller
             'status'    => 'success',
         ]);
 
+        if (!empty($data['hosting_product_id'])) {
+            \App\Models\ClientSubscription::create([
+                'tenant_id'          => $tenantId,
+                'client_id'          => $data['client_id'],
+                'product_service_id' => $data['hosting_product_id'],
+                'label'              => $name,
+                'quantity'           => 1,
+                'start_date'         => now(),
+                'expire_date'        => $data['expires_at'] ?? null,
+                'status'             => 'active',
+                'metadata'           => ['added_existing' => true],
+            ]);
+        }
+
         return response()->json([
             'data'    => $domain->load('client:id,name'),
-            'message' => "{$name} added" . ($isTznic ? '.' : ' as an externally-registered domain.'),
+            'message' => "{$name} added" . ($isTznic ? '.' : ' as an externally-registered domain.')
+                . (!empty($data['hosting_product_id']) ? ' Hosting plan tracked too.' : ''),
         ], 201);
     }
 

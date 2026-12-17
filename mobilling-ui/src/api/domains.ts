@@ -246,7 +246,7 @@ export const orderDomain = (data: {
 
 export const addExistingDomain = (data: {
   name: string; client_id: string; registrar: 'tznic' | 'external';
-  expires_at?: string; notes?: string;
+  expires_at?: string; notes?: string; hosting_product_id?: string;
 }) => api.post<{ data: unknown; message: string }>('/domains/add-existing', data);
 
 export interface RegistryGapRow {
