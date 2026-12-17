@@ -5,8 +5,11 @@ namespace App\Console\Commands;
 use App\Models\CronLog;
 use App\Models\Document;
 use App\Models\Domain;
+use App\Models\HostingAccount;
 use App\Models\Tenant;
 use App\Notifications\InvoiceSentNotification;
+use App\Services\Hosting\RenewalBundleService;
+use App\Services\RecurringInvoiceService;
 use App\Services\Registrar\DomainBillingService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
@@ -21,13 +24,22 @@ use Illuminate\Support\Facades\Log;
  * staff creating one by hand) to ever get an actual invoice, which left
  * domains expiring with nothing concrete for the client to pay. The
  * registry renewal itself fires when the invoice is paid (DocumentObserver).
+ *
+ * Manual-renew domains with a linked hosting account also get that
+ * account's hosting-plan subscription folded into this SAME invoice (see
+ * bundleHostingInto()) — otherwise the two were billed up to two weeks
+ * apart (RecurringInvoiceService's own lead-time window vs. this command's
+ * --window), which looked like the hosting renewal was simply missing.
+ * Deliberately NOT done for auto-renew domains: the wallet payment below is
+ * scoped to the domain alone, and bundling would silently auto-pay the
+ * hosting portion from the wallet too without the client opting into that.
  */
 class ProcessDomainRenewals extends Command
 {
     protected $signature = 'domains:process-renewals {--window=45 : Days before expiry to invoice}';
     protected $description = 'Create renewal invoices for domains nearing expiry (auto-renew ones are also paid from wallet credit)';
 
-    public function handle(DomainBillingService $billing): int
+    public function handle(DomainBillingService $billing, RenewalBundleService $bundler, RecurringInvoiceService $recurring): int
     {
         $startedAt = now();
         $window = (int) $this->option('window');
@@ -65,6 +77,19 @@ class ProcessDomainRenewals extends Command
             if ($openInvoiceId) {
                 $open = Document::withoutGlobalScopes()->find($openInvoiceId);
                 if ($open && !in_array($open->status, ['paid', 'cancelled'])) {
+                    if (!$domain->auto_renew && $this->bundleHostingInto($domain, $open, $bundler, $recurring)) {
+                        // The total just changed on an invoice the client may
+                        // already have in their inbox — resend so they see
+                        // the corrected (combined) amount, not the old one.
+                        if ($domain->client?->email) {
+                            try {
+                                $domain->client->notify(new InvoiceSentNotification($open->fresh()));
+                            } catch (\Throwable $e) {
+                                Log::warning("Bundled-invoice resend failed for {$domain->name}: {$e->getMessage()}");
+                            }
+                        }
+                        $this->info("Bundled hosting into open renewal: {$domain->name} -> {$open->document_number}");
+                    }
                     if ($domain->auto_renew && $this->payFromWallet($domain, $open)) {
                         $walletPaid++;
                         $this->info("Wallet-paid open renewal: {$domain->name} -> {$open->document_number}");
@@ -78,6 +103,8 @@ class ProcessDomainRenewals extends Command
             try {
                 $document = $billing->createRenewalInvoice($domain, 1);
                 $created++;
+
+                $bundled = !$domain->auto_renew && $this->bundleHostingInto($domain, $document, $bundler, $recurring);
 
                 if ($domain->auto_renew && $this->payFromWallet($domain, $document)) {
                     $walletPaid++;
@@ -95,7 +122,8 @@ class ProcessDomainRenewals extends Command
                         Log::warning("Renewal invoice email failed for {$domain->name}: {$e->getMessage()}");
                     }
                 }
-                $this->info(($domain->auto_renew ? "Invoiced (wallet insufficient): " : "Invoiced (manual renew): ") . "{$domain->name} -> {$document->document_number}");
+                $label = $domain->auto_renew ? 'Invoiced (wallet insufficient)' : ($bundled ? 'Invoiced (manual renew, bundled with hosting)' : 'Invoiced (manual renew)');
+                $this->info("{$label}: {$domain->name} -> {$document->document_number}");
             } catch (\Throwable $e) {
                 $failed++;
                 $this->warn("Failed {$domain->name}: {$e->getMessage()}");
@@ -144,5 +172,35 @@ class ProcessDomainRenewals extends Command
             Log::warning("Wallet auto-renew payment failed for {$domain->name}: {$e->getMessage()}");
             return false;
         }
+    }
+
+    /**
+     * Fold this domain's linked hosting-account plan into $document if it's
+     * due soon and not already invoiced elsewhere — see the class docblock
+     * for why this is only ever called for manual-renew domains.
+     *
+     * @return bool Whether a line item was actually appended.
+     */
+    private function bundleHostingInto(Domain $domain, Document $document, RenewalBundleService $bundler, RecurringInvoiceService $recurring): bool
+    {
+        $hostingAccount = HostingAccount::withoutGlobalScopes()
+            ->where('tenant_id', $domain->tenant_id)
+            ->where('domain', $domain->name)
+            ->first();
+        if (!$hostingAccount) {
+            return false;
+        }
+
+        $hostingSub = $bundler->hostingPlanSubscription($hostingAccount);
+        if (!$hostingSub || $hostingSub->status !== 'active' || !$hostingSub->expire_date) {
+            return false;
+        }
+        if ($hostingSub->expire_date->gt(now()->addDays(45)) || $bundler->hasCurrentInvoice($hostingSub)) {
+            return false;
+        }
+
+        $recurring->appendSubscriptionToInvoice($document, $hostingSub);
+
+        return true;
     }
 }

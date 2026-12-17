@@ -76,6 +76,15 @@ class RecurringInvoiceService
                 // Day-of-month products are billed by processDayOfMonthBills()
                 // instead — excluded here so they're never invoiced twice.
                 ->whereNull('invoice_day_of_month')
+                // A "Domain Registration ..." subscription is a bookkeeping
+                // placeholder (category Domain) created alongside the real
+                // Domain row at order time — its price is a static snapshot,
+                // not the live registry renewal price. The Domain model /
+                // ProcessDomainRenewals is the only authoritative renewal
+                // invoicer for domains; billing this placeholder here would
+                // double-invoice the client at a stale price alongside the
+                // real domain renewal invoice.
+                ->where('category', '!=', 'Domain')
             )
             ->get();
 
@@ -199,6 +208,8 @@ class RecurringInvoiceService
             ->whereHas('productService', fn ($q) => $q
                 ->where('is_active', true)
                 ->where('invoice_day_of_month', $today->day)
+                // See the same exclusion + reasoning in processUpcomingBills().
+                ->where('category', '!=', 'Domain')
             )
             ->get();
 
@@ -283,6 +294,67 @@ class RecurringInvoiceService
         }
 
         return $date;
+    }
+
+    /**
+     * Add one subscription's renewal line item onto an ALREADY-CREATED
+     * invoice — used by ProcessDomainRenewals to fold a domain's linked
+     * hosting-plan subscription into the SAME invoice as the domain's own
+     * renewal, instead of the two being billed separately (up to two weeks
+     * apart, since each is on its own lead-time window). Updates the
+     * document's totals and writes the matching RecurringInvoiceLog so the
+     * automated per-subscription pass (processUpcomingBills) never bills
+     * this subscription again for the same cycle. Caller is responsible for
+     * checking the subscription is actually due and not already invoiced
+     * (see RenewalBundleService::isDueSoon()/hasCurrentInvoice()).
+     */
+    public function appendSubscriptionToInvoice(Document $document, ClientSubscription $sub): void
+    {
+        $sub->loadMissing('productService');
+        if (!$sub->productService) {
+            return;
+        }
+
+        $window = $this->billingWindowFor($sub);
+        $built = $this->buildLineItems([[
+            'subscription' => $sub,
+            'service_from' => $window['serviceFrom'],
+            'service_to'   => $window['serviceTo'],
+        ]]);
+
+        DB::transaction(function () use ($document, $sub, $built, $window) {
+            foreach ($built['line_items'] as $lineItem) {
+                $document->items()->create($lineItem);
+            }
+
+            $document->update([
+                'subtotal'        => round((float) $document->subtotal + $built['subtotal'], 2),
+                'discount_amount' => round((float) $document->discount_amount + $built['discount_amount'], 2),
+                'tax_amount'      => round((float) $document->tax_amount + $built['tax_amount'], 2),
+                'total'           => round((float) $document->total + $built['total'], 2),
+            ]);
+
+            foreach ($built['renewal_redemptions'] as $r) {
+                CouponRedemption::withoutGlobalScopes()->create([
+                    'tenant_id'       => $r['coupon']->tenant_id,
+                    'coupon_id'       => $r['coupon']->id,
+                    'client_id'       => $r['client_id'],
+                    'document_id'     => $document->id,
+                    'discount_amount' => round($r['discount'], 2),
+                ]);
+            }
+
+            RecurringInvoiceLog::withoutGlobalScopes()->create([
+                'tenant_id'              => $sub->tenant_id,
+                'client_id'              => $sub->client_id,
+                'product_service_id'     => $sub->product_service_id,
+                'client_subscription_id' => $sub->id,
+                'document_id'            => $document->id,
+                'next_bill_date'         => $window['dueDate'],
+                'invoice_created_at'     => now(),
+                'reminders_sent'         => [],
+            ]);
+        });
     }
 
     /**
