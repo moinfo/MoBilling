@@ -97,8 +97,7 @@ class DomainController extends Controller
 
     public function index(Request $request)
     {
-        $query = Domain::with(['client:id,name', 'registrarAccount:id,name'])
-            ->orderByDesc('created_at');
+        $query = Domain::with(['client:id,name', 'registrarAccount:id,name']);
 
         if ($request->filled('status')) $query->where('status', $request->status);
         if ($request->filled('client_id')) $query->where('client_id', $request->client_id);
@@ -108,8 +107,7 @@ class DomainController extends Controller
         if ($request->boolean('expiring')) {
             $query->where('status', 'active')
                 ->whereNotNull('expires_at')
-                ->where('expires_at', '<=', now()->addDays(45))
-                ->orderBy('expires_at');
+                ->where('expires_at', '<=', now()->addDays(45));
         }
         if ($request->filled('ours')) {
             $handle = $this->ourRegistrarHandle();
@@ -160,6 +158,17 @@ class DomainController extends Controller
                 ->whereIn('client_subscriptions.status', ['active', 'suspended'])
                 ->whereIn('product_services.category', ['Web Hosting', 'Business E-mail']);
             $request->hosting === 'with' ? $query->whereExists($hostingSub) : $query->whereNotExists($hostingSub);
+        }
+
+        // Soonest-expiring (or already past due) first for an expiry-focused
+        // view — "Active" status or the "Expiring ≤ 45 Days" stat card —
+        // since that's the operationally useful order when the point of
+        // looking is to catch renewals needing attention. Any other view
+        // (e.g. Pending, where expires_at is meaningless) keeps newest-first.
+        if ($request->boolean('expiring') || $request->status === 'active') {
+            $query->orderByRaw('expires_at IS NULL, expires_at ASC');
+        } else {
+            $query->orderByDesc('created_at');
         }
 
         $page = $query->paginate(min((int) $request->get('per_page', 20), 100));
