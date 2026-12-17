@@ -32,6 +32,16 @@ return new class extends Migration
         if ($roleRows) {
             DB::table('role_permissions')->insertOrIgnore($roleRows);
         }
+
+        // Third layer: a paid tenant's role permissions are intersected
+        // with their subscription plan's own permission ceiling
+        // (User::planPermissionCeiling()) — missing here means this
+        // silently never shows for ANY paid tenant, admin role or not.
+        $planRows = DB::table('subscription_plans')->pluck('id')
+            ->map(fn ($pid) => ['subscription_plan_id' => $pid, 'permission_id' => $perm->id])->all();
+        if ($planRows) {
+            DB::table('subscription_plan_permissions')->insertOrIgnore($planRows);
+        }
     }
 
     public function down(): void
