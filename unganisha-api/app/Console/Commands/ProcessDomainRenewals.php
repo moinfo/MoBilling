@@ -5,7 +5,6 @@ namespace App\Console\Commands;
 use App\Models\CronLog;
 use App\Models\Document;
 use App\Models\Domain;
-use App\Models\HostingAccount;
 use App\Models\Tenant;
 use App\Notifications\InvoiceSentNotification;
 use App\Services\Hosting\RenewalBundleService;
@@ -175,34 +174,13 @@ class ProcessDomainRenewals extends Command
     }
 
     /**
-     * Fold this domain's linked hosting-account plan into $document if it's
-     * due soon and not already invoiced elsewhere — see the class docblock
-     * for why this is only ever called for manual-renew domains. Reuses
-     * RenewalBundleService's own due/already-invoiced criteria
-     * (selfService: true — this is an unattended cron, same caution level
-     * as the WhatsApp bot; includeDomain: false — the domain itself is
-     * $document, handled by this command already) rather than re-deriving
-     * slightly different ones here.
-     *
-     * @return bool Whether a line item was actually appended.
+     * See the class docblock for why this is only ever called for
+     * manual-renew domains. Delegates to RenewalBundleService so this cron
+     * and the staff "Renew" action (DomainController::renew()) always
+     * bundle hosting in exactly the same way.
      */
     private function bundleHostingInto(Domain $domain, Document $document, RenewalBundleService $bundler, RecurringInvoiceService $recurring): bool
     {
-        $hostingAccount = HostingAccount::withoutGlobalScopes()
-            ->where('tenant_id', $domain->tenant_id)
-            ->where('domain', $domain->name)
-            ->first();
-        if (!$hostingAccount) {
-            return false;
-        }
-
-        ['billable' => $billable] = $bundler->billableSubscriptions($hostingAccount, selfService: true, includeDomain: false);
-        if (empty($billable)) {
-            return false;
-        }
-
-        $recurring->appendSubscriptionToInvoice($document, $billable[0]);
-
-        return true;
+        return $bundler->bundleHostingIntoDomainInvoice($domain, $document, $recurring);
     }
 }

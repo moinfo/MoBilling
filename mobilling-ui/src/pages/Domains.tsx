@@ -10,12 +10,12 @@ import { notifications } from '@mantine/notifications';
 import {
   IconSearch, IconWorldWww, IconPlus, IconHistory, IconRefresh, IconKey,
   IconCheck, IconX, IconCopy, IconWorld, IconWallet, IconArrowsLeftRight, IconClockExclamation, IconAlertTriangle,
-  IconHourglass, IconRepeat, IconShieldCheck, IconShieldOff, IconRotateClockwise, IconWorldCheck,
+  IconHourglass, IconRepeat, IconShieldCheck, IconShieldOff, IconRotateClockwise, IconWorldCheck, IconServer,
 } from '@tabler/icons-react';
 import {
   checkDomain, suggestDomains, getDomains, getDomainStats, getRegistrarCredit, getDomainLogs, orderDomain, renewDomain, retryDomain,
   confirmManualRegistration, confirmManualRenewal,
-  getDomainAuthInfo, setDomainAutoRenew, describeDomainAction, addExistingDomain,
+  getDomainAuthInfo, setDomainAutoRenew, describeDomainAction, addExistingDomain, assignHostingToDomain,
   createCreditTransfer, completeCreditTransfer, cancelCreditTransfer, RegistrarCredit, TransferEmail,
   DomainRecord, DomainCheckResult, DomainLogRow, DOMAIN_STATUS_COLORS,
   whoisDomain, WhoisResult, lookupRegistrarOne, RegistrarView,
@@ -107,6 +107,7 @@ export default function Domains() {
   const [ncRegister, setNcRegister] = useState<DomainRecord | null>(null);
   const [logsFor, setLogsFor] = useState<DomainRecord | null>(null);
   const [renewFor, setRenewFor] = useState<DomainRecord | null>(null);
+  const [assignHostingFor, setAssignHostingFor] = useState<DomainRecord | null>(null);
   const [confirmManualFor, setConfirmManualFor] = useState<DomainRecord | null>(null);
   const [confirmRenewalFor, setConfirmRenewalFor] = useState<DomainRecord | null>(null);
   const [authInfoFor, setAuthInfoFor] = useState<{ domain: DomainRecord; code: string | null; sentInfo?: { message: string; hint: string | null } } | null>(null);
@@ -572,6 +573,13 @@ export default function Domains() {
                               </ActionIcon>
                             </Tooltip>
                           )}
+                          {can('domains.create') && !d.hosting_plan && d.client && ['active', 'expired'].includes(d.status) && (
+                            <Tooltip label="Assign an existing hosting/email plan to this domain">
+                              <ActionIcon variant="light" color="cyan" onClick={() => setAssignHostingFor(d)}>
+                                <IconServer size={15} />
+                              </ActionIcon>
+                            </Tooltip>
+                          )}
                           {can('domains.create') && d.meta?.awaiting_manual_registration && d.meta?.registrar === 'namecom' && (
                             <Tooltip label="Register at Name.com (review cost, then confirm)">
                               <ActionIcon variant="filled" color="red" onClick={() => setNcRegister(d)} aria-label="Register at Name.com">
@@ -657,6 +665,8 @@ export default function Domains() {
       {ncRegister && <NameComRegisterModal domainId={ncRegister.id} domainName={ncRegister.name} onClose={() => setNcRegister(null)} />}
 
       <RenewModal domain={renewFor} onClose={() => setRenewFor(null)} />
+
+      <AssignHostingModal domain={assignHostingFor} onClose={() => setAssignHostingFor(null)} />
 
       <ConfirmManualModal domain={confirmManualFor} onClose={() => setConfirmManualFor(null)} />
 
@@ -1138,6 +1148,64 @@ function RenewModal({ domain, onClose }: { domain: DomainRecord | null; onClose:
           <Button variant="default" onClick={onClose}>Cancel</Button>
           <Button color="green" loading={mutation.isPending} onClick={() => mutation.mutate()}>
             Create Renewal Invoice
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
+  );
+}
+
+function AssignHostingModal({ domain, onClose }: { domain: DomainRecord | null; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [productId, setProductId] = useState<string | null>(null);
+  const [expiresAt, setExpiresAt] = useState<Date | null>(null);
+
+  useEffect(() => {
+    if (domain) {
+      setProductId(null);
+      setExpiresAt(domain.expires_at ? dayjs(domain.expires_at).toDate() : null);
+    }
+  }, [domain]);
+
+  const { data: productsData } = useQuery({
+    queryKey: ['hosting-products-for-assign'],
+    queryFn: () => getProductServices({ type: 'service', active_only: true, per_page: 200 }),
+    enabled: !!domain,
+  });
+  const productOptions = ((productsData as any)?.data?.data ?? [])
+    .filter((p: any) => p.category === 'Web Hosting' || p.category === 'Business E-mail')
+    .map((p: any) => ({ value: p.id, label: `${p.name} — ${p.category}` }));
+
+  const mutation = useMutation({
+    mutationFn: () => assignHostingToDomain(domain!.id, {
+      product_id: productId!,
+      expires_at: expiresAt ? dayjs(expiresAt).format('YYYY-MM-DD') : undefined,
+    }),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['domains'] });
+      notifications.show({ title: 'Hosting plan tracked', message: res.data.message, color: 'green', autoClose: 8000 });
+      onClose();
+    },
+    onError: (e: any) => notifications.show({
+      message: e?.response?.data?.message ?? 'Could not assign hosting.', color: 'red',
+    }),
+  });
+
+  return (
+    <Modal opened={!!domain} onClose={onClose} title={`Assign hosting — ${domain?.name}`} centered>
+      <Stack>
+        <Select label="Hosting / email plan" placeholder="Choose the plan the client already has" searchable required
+          data={productOptions} value={productId} onChange={setProductId} />
+        <DateInput label="Expiry date (optional)" placeholder="Defaults to the domain's own expiry" clearable
+          value={expiresAt} onChange={(v) => setExpiresAt(v as unknown as Date | null)} />
+        <Text size="xs" c="dimmed">
+          This only records the plan against the client for tracking/renewal reminders — no invoice is
+          created and nothing changes on the hosting server.
+        </Text>
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onClose}>Cancel</Button>
+          <Button color="cyan" disabled={!productId} loading={mutation.isPending} onClick={() => mutation.mutate()}>
+            Track Plan
           </Button>
         </Group>
       </Stack>

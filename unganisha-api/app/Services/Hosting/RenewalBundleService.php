@@ -250,4 +250,36 @@ class RenewalBundleService
             ])]);
         }
     }
+
+    /**
+     * Fold this domain's linked hosting-account plan into an ALREADY-CREATED
+     * domain renewal invoice — shared by the automated cron
+     * (ProcessDomainRenewals) and the staff "Renew" action
+     * (DomainController::renew()), so both ever bundle the exact same way.
+     * Intentionally never called for an auto-renew domain by either caller:
+     * the wallet payment that follows is scoped to the domain alone, and
+     * bundling would silently auto-pay the hosting portion too without the
+     * client having opted into that.
+     *
+     * @return bool Whether a line item was actually appended.
+     */
+    public function bundleHostingIntoDomainInvoice(Domain $domain, Document $document, RecurringInvoiceService $recurring): bool
+    {
+        $hostingAccount = HostingAccount::withoutGlobalScopes()
+            ->where('tenant_id', $domain->tenant_id)
+            ->where('domain', $domain->name)
+            ->first();
+        if (!$hostingAccount) {
+            return false;
+        }
+
+        ['billable' => $billable] = $this->billableSubscriptions($hostingAccount, selfService: true, includeDomain: false);
+        if (empty($billable)) {
+            return false;
+        }
+
+        $recurring->appendSubscriptionToInvoice($document, $billable[0]);
+
+        return true;
+    }
 }

@@ -252,6 +252,9 @@ export const addExistingDomain = (data: {
   expires_at?: string; notes?: string; hosting_product_id?: string;
 }) => api.post<{ data: unknown; message: string }>('/domains/add-existing', data);
 
+export const assignHostingToDomain = (domainId: string, data: { product_id: string; expires_at?: string }) =>
+  api.post<{ data: unknown; message: string }>(`/domains/${domainId}/assign-hosting`, data);
+
 export interface RegistryGapRow {
   name: string;
   status: string;

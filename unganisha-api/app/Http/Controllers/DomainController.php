@@ -751,23 +751,81 @@ class DomainController extends Controller
         ]);
 
         if (!empty($data['hosting_product_id'])) {
-            \App\Models\ClientSubscription::create([
-                'tenant_id'          => $tenantId,
-                'client_id'          => $data['client_id'],
-                'product_service_id' => $data['hosting_product_id'],
-                'label'              => $name,
-                'quantity'           => 1,
-                'start_date'         => now(),
-                'expire_date'        => $data['expires_at'] ?? null,
-                'status'             => 'active',
-                'metadata'           => ['added_existing' => true],
-            ]);
+            $this->createHostingTrackingSubscription($tenantId, $data['client_id'], $name, $data['hosting_product_id'], $data['expires_at'] ?? null);
         }
 
         return response()->json([
             'data'    => $domain->load('client:id,name'),
             'message' => "{$name} added" . ($isTznic ? '.' : ' as an externally-registered domain.')
                 . (!empty($data['hosting_product_id']) ? ' Hosting plan tracked too.' : ''),
+        ], 201);
+    }
+
+    /**
+     * Bookkeeping-only ClientSubscription for a hosting/email plan that
+     * already exists for this domain's client — shared by addExisting()
+     * (picked at the same time as the domain) and assignHosting() (picked
+     * afterwards, for a domain already tracked here). Same ethos as a
+     * domain added via addExisting(): no invoice, nothing provisioned.
+     */
+    private function createHostingTrackingSubscription(string $tenantId, string $clientId, string $domainName, string $productId, ?string $expiresAt): \App\Models\ClientSubscription
+    {
+        return \App\Models\ClientSubscription::create([
+            'tenant_id'          => $tenantId,
+            'client_id'          => $clientId,
+            'product_service_id' => $productId,
+            'label'              => $domainName,
+            'quantity'           => 1,
+            'start_date'         => now(),
+            'expire_date'        => $expiresAt,
+            'status'             => 'active',
+            'metadata'           => ['added_existing' => true],
+        ]);
+    }
+
+    /**
+     * Track a hosting/email plan the client already has for a domain that's
+     * already in our own records (the addExisting() counterpart for a
+     * domain added — or imported — before this existed). No invoice,
+     * nothing provisioned — pure bookkeeping, same as addExisting().
+     */
+    public function assignHosting(Request $request, Domain $domain)
+    {
+        $tenantId = auth()->user()->tenant_id;
+
+        $data = $request->validate([
+            'product_id'  => [
+                'required', 'uuid',
+                Rule::exists('product_services', 'id')->where('tenant_id', $tenantId)->whereIn('category', ['Web Hosting', 'Business E-mail']),
+            ],
+            'expires_at' => 'nullable|date',
+        ]);
+
+        if (!$domain->client_id) {
+            return response()->json(['message' => 'This domain has no client assigned yet.'], 422);
+        }
+
+        $exists = \App\Models\ClientSubscription::query()
+            ->where('client_id', $domain->client_id)
+            ->where('label', $domain->name)
+            ->where('status', '!=', 'cancelled')
+            ->whereHas('productService', fn ($q) => $q->whereIn('category', ['Web Hosting', 'Business E-mail']))
+            ->exists();
+        if ($exists) {
+            return response()->json(['message' => 'This domain already has a hosting/email plan tracked.'], 422);
+        }
+
+        $sub = $this->createHostingTrackingSubscription(
+            $tenantId,
+            $domain->client_id,
+            $domain->name,
+            $data['product_id'],
+            $data['expires_at'] ?? $domain->expires_at?->toDateString(),
+        );
+
+        return response()->json([
+            'data'    => $sub->load('productService:id,name,category'),
+            'message' => 'Hosting plan tracked for ' . $domain->name . '.',
         ], 201);
     }
 
@@ -894,8 +952,13 @@ class DomainController extends Controller
     }
 
     /** Manual renewal order: creates the renewal invoice (EPP renew fires on payment). */
-    public function renew(Request $request, Domain $domain, \App\Services\Registrar\DomainBillingService $billing)
-    {
+    public function renew(
+        Request $request,
+        Domain $domain,
+        \App\Services\Registrar\DomainBillingService $billing,
+        \App\Services\Hosting\RenewalBundleService $bundler,
+        \App\Services\RecurringInvoiceService $recurring,
+    ) {
         $data = $request->validate(['years' => 'required|integer|min:1|max:10']);
 
         try {
@@ -904,10 +967,15 @@ class DomainController extends Controller
             return response()->json(['message' => $e->getMessage()], 422);
         }
 
+        // Same rule as the automated cron: never for an auto-renew domain —
+        // the wallet payment a client/staff may trigger next is scoped to
+        // the domain alone, not meant to silently also pay for hosting.
+        $bundledHosting = !$domain->auto_renew && $bundler->bundleHostingIntoDomainInvoice($domain, $document, $recurring);
+
         // Ping the client with the renewal invoice (WhatsApp with Pay Now /
         // email / SMS per tenant settings). Best-effort.
         try {
-            $document->loadMissing('client');
+            $document->refresh()->loadMissing('client');
             if ($document->client && ($document->client->phone || $document->client->email)) {
                 $document->client->notifyNow(new \App\Notifications\InvoiceSentNotification($document));
             }
@@ -917,7 +985,8 @@ class DomainController extends Controller
 
         return response()->json([
             'document' => ['id' => $document->id, 'document_number' => $document->document_number, 'total' => $document->total],
-            'message'  => "Renewal invoice {$document->document_number} created — the registry renewal runs once it is paid.",
+            'message'  => "Renewal invoice {$document->document_number} created" . ($bundledHosting ? ' (hosting plan bundled in)' : '')
+                . ' — the registry renewal runs once it is paid.',
         ], 201);
     }
 
