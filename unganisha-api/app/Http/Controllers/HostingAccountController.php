@@ -1015,6 +1015,18 @@ class HostingAccountController extends Controller
                 ->orWhere('cpanel_username', 'like', "%{$s}%"));
         }
 
+        if ($request->filled('domain_tracked')) {
+            // Is this account's domain one we actually track in `domains`
+            // (name match, same convention as domain_expires_at below) —
+            // surfaces clients who have hosting with us but registered/kept
+            // their domain elsewhere, never recorded here at all.
+            $existsSub = fn ($q) => $q->selectRaw(1)->from('domains')
+                ->whereColumn('domains.tenant_id', 'hosting_accounts.tenant_id')
+                ->whereRaw('LOWER(domains.name) = LOWER(hosting_accounts.domain)')
+                ->whereNotIn('domains.status', ['cancelled', 'transferred_out']);
+            $request->domain_tracked === 'with' ? $query->whereExists($existsSub) : $query->whereNotExists($existsSub);
+        }
+
         // "Moved to Linode" filter must narrow the query BEFORE pagination —
         // otherwise a flagged row on page 3 would never surface, since the
         // flag is normally computed only across the current page's rows.

@@ -158,6 +158,7 @@ export default function HostingAccounts() {
   const { can } = usePermissions();
   const navigate = useNavigate();
   const [statusFilter, setStatusFilter] = useState<string>('');
+  const [domainTrackedFilter, setDomainTrackedFilter] = useState<string>('');
   const [search, setSearch] = useState('');
   const [linodeFlaggedOnly, setLinodeFlaggedOnly] = useState(false);
   const [page, setPage] = useState(1);
@@ -171,6 +172,7 @@ export default function HostingAccounts() {
   if (statusFilter) params.status = statusFilter;
   if (search) params.search = search;
   if (linodeFlaggedOnly) params.linode_flagged = '1';
+  if (domainTrackedFilter) params.domain_tracked = domainTrackedFilter;
 
   const { data, isLoading } = useQuery({
     queryKey: ['hosting-accounts', params],
@@ -290,6 +292,14 @@ export default function HostingAccounts() {
         >
           Moved to Linode
         </Button>
+        <Select
+          size="xs" placeholder="Domain: All" clearable w={190}
+          value={domainTrackedFilter || null} onChange={(v) => { setDomainTrackedFilter(v ?? ''); setPage(1); }}
+          data={[
+            { value: 'with', label: 'Has one of our domains' },
+            { value: 'without', label: "Domain isn't ours (hosting only)" },
+          ]}
+        />
       </Group>
 
       {isLoading ? (
@@ -350,7 +360,13 @@ export default function HostingAccounts() {
                       </Text>
                     </Table.Td>
                     <Table.Td><ExpiryText date={a.subscription?.expire_date} /></Table.Td>
-                    <Table.Td><ExpiryText date={a.domain_expires_at} /></Table.Td>
+                    <Table.Td>
+                      {a.domain_expires_at ? <ExpiryText date={a.domain_expires_at} /> : (
+                        <Tooltip label="No matching row in our own Domains list — this client's domain isn't registered/tracked with us">
+                          <Badge size="xs" variant="light" color="gray">Not ours</Badge>
+                        </Tooltip>
+                      )}
+                    </Table.Td>
                     <Table.Td>
                       <InvoiceBadge account={a} canGenerate={can('documents.create')} onGenerate={() => setInvoiceGenFor(a)} />
                     </Table.Td>
