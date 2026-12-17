@@ -115,31 +115,15 @@ class InfrastructureOverviewController extends Controller
                 || str_contains(strtolower((string) $r['client']), $s));
         }
 
-        // Default: soonest-expiring (or already past due) first, no expiry
-        // at all last. Staff can switch to any other column explicitly.
-        $sortable = ['platform', 'server', 'label', 'client', 'expires_at', 'status'];
-        $sortBy = in_array($request->sort_by, $sortable, true) ? $request->sort_by : 'expires_at';
-        $sortDir = $request->sort_dir === 'desc' ? 'desc' : 'asc';
-
-        $all = $all->sortBy(function ($r) use ($sortBy) {
-            if ($sortBy === 'expires_at') {
-                return $r['expires_at'] ?? '9999-99-99';
-            }
-            return strtolower((string) ($r[$sortBy] ?? ''));
-        }, SORT_REGULAR, $sortDir === 'desc')->values();
-
-        $perPage = min((int) $request->get('per_page', 20), 100);
-        $page = max((int) $request->get('page', 1), 1);
-        $total = $all->count();
-        $items = $all->slice(($page - 1) * $perPage, $perPage)->values();
-
         // What the client is actually billed for this domain overall — not
         // just this one row's own plan — so a "System" (Linode) row and its
         // sibling "Individual E-mail" (cPanel) row for the same domain both
         // show the full picture, e.g. "Domain + Web Hosting + Business
-        // E-mail", not just their own slice of it.
-        $clientIds = $items->pluck('client_id')->filter()->unique();
-        $labels = $items->pluck('label')->filter()->map(fn ($l) => strtolower($l))->unique();
+        // E-mail", not just their own slice of it. Computed on the full
+        // filtered set (before sort/pagination) so sorting by total_charge
+        // itself works correctly.
+        $clientIds = $all->pluck('client_id')->filter()->unique();
+        $labels = $all->pluck('label')->filter()->map(fn ($l) => strtolower($l))->unique();
         $bundleSubs = \App\Models\ClientSubscription::where('tenant_id', $tenantId)
             ->whereIn('client_id', $clientIds)
             ->whereNotIn('status', ['cancelled'])
@@ -165,7 +149,7 @@ class InfrastructureOverviewController extends Controller
             ];
         });
 
-        $items = $items->map(function ($r) use ($billedForByKey, $chargeByKey) {
+        $all = $all->map(function ($r) use ($billedForByKey, $chargeByKey) {
             $key = strtolower((string) $r['label']) . '|' . $r['client_id'];
             $r['billed_for'] = $billedForByKey->get($key) ?: null;
             $charge = $chargeByKey->get($key);
@@ -173,6 +157,27 @@ class InfrastructureOverviewController extends Controller
             $r['charge_breakdown'] = $charge ? $charge['breakdown']->implode(', ') : null;
             return $r;
         });
+
+        // Default: soonest-expiring (or already past due) first, no expiry
+        // at all last. Staff can switch to any other column explicitly.
+        $sortable = ['platform', 'server', 'label', 'client', 'expires_at', 'status', 'total_charge'];
+        $sortBy = in_array($request->sort_by, $sortable, true) ? $request->sort_by : 'expires_at';
+        $sortDir = $request->sort_dir === 'desc' ? 'desc' : 'asc';
+
+        $all = $all->sortBy(function ($r) use ($sortBy) {
+            if ($sortBy === 'expires_at') {
+                return $r['expires_at'] ?? '9999-99-99';
+            }
+            if ($sortBy === 'total_charge') {
+                return $r['total_charge'] ?? -1;
+            }
+            return strtolower((string) ($r[$sortBy] ?? ''));
+        }, SORT_REGULAR, $sortDir === 'desc')->values();
+
+        $perPage = min((int) $request->get('per_page', 20), 100);
+        $page = max((int) $request->get('page', 1), 1);
+        $total = $all->count();
+        $items = $all->slice(($page - 1) * $perPage, $perPage)->values();
 
         return response()->json(['data' => [
             'data'         => $items,

@@ -58,7 +58,8 @@ export default function InfrastructureOverview() {
       setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
     } else {
       setSortBy(column);
-      setSortDir('asc');
+      // Money columns read naturally highest-first on the first click.
+      setSortDir(column === 'total_charge' ? 'desc' : 'asc');
     }
     setPage(1);
   };
@@ -136,7 +137,7 @@ export default function InfrastructureOverview() {
                   <SortableHeader column="client" label="Client" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
                   <Table.Th>Plan</Table.Th>
                   <Table.Th>Billed for</Table.Th>
-                  <Table.Th>Total charge</Table.Th>
+                  <SortableHeader column="total_charge" label="Total charge" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
                   <SortableHeader column="status" label="Status" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
                   <SortableHeader column="expires_at" label="Expires" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
                   <Table.Th>Our domain?</Table.Th>
