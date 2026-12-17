@@ -162,6 +162,7 @@ class DomainController extends Controller
                 ->join('product_services', 'product_services.id', '=', 'client_subscriptions.product_service_id')
                 ->whereColumn('client_subscriptions.client_id', 'domains.client_id')
                 ->whereRaw('LOWER(client_subscriptions.label) = LOWER(domains.name)')
+                ->whereNull('client_subscriptions.deleted_at')
                 ->whereIn('client_subscriptions.status', ['active', 'suspended'])
                 ->whereIn('product_services.category', ['Web Hosting', 'Business E-mail']);
             $request->hosting === 'with' ? $query->whereExists($hostingSub) : $query->whereNotExists($hostingSub);
@@ -174,6 +175,7 @@ class DomainController extends Controller
                 ->join('product_services', 'product_services.id', '=', 'client_subscriptions.product_service_id')
                 ->whereColumn('client_subscriptions.client_id', 'domains.client_id')
                 ->whereRaw('LOWER(client_subscriptions.label) = LOWER(domains.name)')
+                ->whereNull('client_subscriptions.deleted_at')
                 ->whereIn('client_subscriptions.status', ['active', 'suspended'])
                 ->whereIn('product_services.category', ['Web Hosting', 'Business E-mail'])
                 ->whereNotNull('client_subscriptions.expire_date')
@@ -229,6 +231,7 @@ class DomainController extends Controller
         $clientIds = $page->getCollection()->pluck('client_id')->filter()->unique()->values();
         $names = $page->getCollection()->pluck('name')->unique()->values();
         $hostingSubs = $clientIds->isEmpty() ? collect() : \App\Models\ClientSubscription::withoutGlobalScopes()
+            ->whereNull('deleted_at')
             ->whereIn('client_id', $clientIds)
             ->whereIn('label', $names)
             ->whereIn('status', ['active', 'suspended'])
