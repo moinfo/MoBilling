@@ -128,12 +128,18 @@ class RenewalBundleService
         // client reaches for it.
         $billable = array_values(array_filter(
             $candidates,
-            fn ($sub) => !$this->hasCurrentInvoice($sub)
-                && $this->isDueSoon($sub)
-                && (!$selfService || in_array($sub->status, ['active', 'expired', 'suspended'], true))
+            fn ($sub) => $this->isBillable($sub, $selfService)
         ));
 
         return compact('candidates', 'billable');
+    }
+
+    /** Shared eligibility check used by billableSubscriptions() and the HostingAccount-less fallback in bundleHostingIntoDomainInvoice(). */
+    private function isBillable(ClientSubscription $sub, bool $selfService): bool
+    {
+        return !$this->hasCurrentInvoice($sub)
+            && $this->isDueSoon($sub)
+            && (!$selfService || in_array($sub->status, ['active', 'expired', 'suspended'], true));
     }
 
     /** Due within the next 45 days, or already past due — never further out. */
@@ -269,11 +275,28 @@ class RenewalBundleService
             ->where('tenant_id', $domain->tenant_id)
             ->where('domain', $domain->name)
             ->first();
-        if (!$hostingAccount) {
-            return false;
+
+        if ($hostingAccount) {
+            ['billable' => $billable] = $this->billableSubscriptions($hostingAccount, selfService: true, includeDomain: false);
+        } else {
+            // No real cPanel account for this domain at all — the hosting
+            // plan is tracked purely as a billing subscription (confirmed
+            // live for miracletechgroup.com's "Premier Web Hosting
+            // Package": a genuine, overdue-since-March subscription with no
+            // HostingAccount row whatsoever). Same eligibility check, found
+            // directly by domain name instead of via a HostingAccount.
+            $sub = ClientSubscription::withoutGlobalScopes()
+                ->whereNull('deleted_at')
+                ->where('tenant_id', $domain->tenant_id)
+                ->where('label', $domain->name)
+                ->where('status', '!=', 'cancelled')
+                ->whereHas('productService', fn ($q) => $q->where('category', 'Web Hosting'))
+                ->with('productService')
+                ->latest('start_date')
+                ->first();
+            $billable = ($sub && $this->isBillable($sub, true)) ? [$sub] : [];
         }
 
-        ['billable' => $billable] = $this->billableSubscriptions($hostingAccount, selfService: true, includeDomain: false);
         if (empty($billable)) {
             return false;
         }
