@@ -160,6 +160,19 @@ class DomainController extends Controller
             $request->hosting === 'with' ? $query->whereExists($hostingSub) : $query->whereNotExists($hostingSub);
         }
 
+        if ($request->date_match === 'mismatch') {
+            // Same match + scope as the 'hosting' filter above, plus both
+            // sides actually having a date to compare.
+            $query->whereNotNull('expires_at')->whereExists(fn ($q) => $q->from('client_subscriptions')
+                ->join('product_services', 'product_services.id', '=', 'client_subscriptions.product_service_id')
+                ->whereColumn('client_subscriptions.client_id', 'domains.client_id')
+                ->whereRaw('LOWER(client_subscriptions.label) = LOWER(domains.name)')
+                ->whereIn('client_subscriptions.status', ['active', 'suspended'])
+                ->whereIn('product_services.category', ['Web Hosting', 'Business E-mail'])
+                ->whereNotNull('client_subscriptions.expire_date')
+                ->whereRaw('DATE(client_subscriptions.expire_date) != DATE(domains.expires_at)'));
+        }
+
         // Soonest-expiring (or already past due) first for an expiry-focused
         // view — "Active" status or the "Expiring ≤ 45 Days" stat card —
         // since that's the operationally useful order when the point of

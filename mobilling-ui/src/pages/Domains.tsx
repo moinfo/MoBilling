@@ -104,6 +104,7 @@ export default function Domains() {
   const [registrarFilter, setRegistrarFilter] = useState('');
   const [invoiceFilter, setInvoiceFilter] = useState('');
   const [hostingFilter, setHostingFilter] = useState('');
+  const [dateMatchFilter, setDateMatchFilter] = useState('');
   const [ncRegister, setNcRegister] = useState<DomainRecord | null>(null);
   const [logsFor, setLogsFor] = useState<DomainRecord | null>(null);
   const [renewFor, setRenewFor] = useState<DomainRecord | null>(null);
@@ -122,6 +123,7 @@ export default function Domains() {
   if (registrarFilter) params.registrar = registrarFilter;
   if (invoiceFilter) params.invoice_status = invoiceFilter;
   if (hostingFilter) params.hosting = hostingFilter;
+  if (dateMatchFilter) params.date_match = dateMatchFilter;
 
   // stat card click: toggle the corresponding filter
   const filterByStatus = (status: string) => {
@@ -438,6 +440,11 @@ export default function Domains() {
             { value: 'with', label: 'Has hosting plan' },
             { value: 'without', label: 'No hosting plan' },
           ]} />
+        <Select size="xs" placeholder="Date match: All" clearable w={170}
+          value={dateMatchFilter || null} onChange={(v) => { setDateMatchFilter(v ?? ''); setPage(1); }}
+          data={[
+            { value: 'mismatch', label: "Dates don't match" },
+          ]} />
       </Group>
 
       {isLoading ? (
@@ -453,6 +460,7 @@ export default function Domains() {
                   <Table.Th>Domain</Table.Th>
                   <Table.Th>Client</Table.Th>
                   <Table.Th>Hosting</Table.Th>
+                  <Table.Th>Date Match</Table.Th>
                   {(can('domains.settings') || can('domains.create')) && <Table.Th>Registrar</Table.Th>}
                   <Table.Th>Registered</Table.Th>
                   <Table.Th>Expires</Table.Th>
@@ -467,6 +475,8 @@ export default function Domains() {
                   const expiringSoon = d.expires_at && dayjs(d.expires_at).diff(dayjs(), 'day') <= 45;
                   const sponsor = d.meta?.sponsoring_registrar as string | undefined;
                   const isOurs = !!sponsor && sponsor === stats?.our_registrar;
+                  const hostingDateMismatch = !!d.hosting_plan?.expire_date && !!d.expires_at
+                    && dayjs(d.hosting_plan.expire_date).format('YYYY-MM-DD') !== dayjs(d.expires_at).format('YYYY-MM-DD');
                   return (
                     <Table.Tr key={d.id}>
                       <Table.Td fw={500}>
@@ -493,22 +503,27 @@ export default function Domains() {
                                 {d.hosting_plan.name}
                               </Badge>
                             </Tooltip>
-                            {d.hosting_plan.expire_date && (() => {
-                              const mismatched = !!d.expires_at
-                                && dayjs(d.hosting_plan!.expire_date).format('YYYY-MM-DD') !== dayjs(d.expires_at).format('YYYY-MM-DD');
-                              return (
-                                <Tooltip label={mismatched
-                                  ? `Domain expires ${dayjs(d.expires_at).format('D MMM YYYY')} — dates don't match`
-                                  : 'Matches domain expiry'}>
-                                  <Text size="xs" c={mismatched ? 'red' : 'dimmed'} fw={mismatched ? 600 : undefined}>
-                                    {dayjs(d.hosting_plan.expire_date).format('D MMM YYYY')}{mismatched ? ' ⚠' : ''}
-                                  </Text>
-                                </Tooltip>
-                              );
-                            })()}
+                            {d.hosting_plan.expire_date && (
+                              <Text size="xs" c={hostingDateMismatch ? 'red' : 'dimmed'} fw={hostingDateMismatch ? 600 : undefined}>
+                                {dayjs(d.hosting_plan.expire_date).format('D MMM YYYY')}
+                              </Text>
+                            )}
                           </Stack>
                         ) : (
                           <Text size="sm" c="dimmed">—</Text>
+                        )}
+                      </Table.Td>
+                      <Table.Td>
+                        {!d.hosting_plan ? (
+                          <Text size="sm" c="dimmed">—</Text>
+                        ) : !d.hosting_plan.expire_date || !d.expires_at ? (
+                          <Badge size="sm" variant="light" color="gray">No expiry set</Badge>
+                        ) : hostingDateMismatch ? (
+                          <Tooltip label={`Domain: ${dayjs(d.expires_at).format('D MMM YYYY')} · Hosting: ${dayjs(d.hosting_plan.expire_date).format('D MMM YYYY')}`}>
+                            <Badge size="sm" variant="light" color="red">Mismatch</Badge>
+                          </Tooltip>
+                        ) : (
+                          <Badge size="sm" variant="light" color="teal">Match</Badge>
                         )}
                       </Table.Td>
                       {(can('domains.settings') || can('domains.create')) && (
