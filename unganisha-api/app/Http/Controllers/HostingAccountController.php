@@ -1004,8 +1004,7 @@ class HostingAccountController extends Controller
 
     public function index(Request $request)
     {
-        $query = HostingAccount::with(['server:id,name,hostname', 'subscription.client:id,name'])
-            ->orderByDesc('created_at');
+        $query = HostingAccount::with(['server:id,name,hostname', 'subscription.client:id,name']);
 
         if ($request->filled('status')) $query->where('status', $request->status);
         if ($request->filled('server_id')) $query->where('server_id', $request->server_id);
@@ -1024,6 +1023,15 @@ class HostingAccountController extends Controller
             $flagged = $this->linodeFlaggedDomains($candidates);
             $query->whereIn('domain', $candidates->pluck('domain')->filter(fn ($n) => $flagged->has(strtolower($n)))->unique()->values());
         }
+
+        // Soonest-expiring (or already past due) hosting plan first — same
+        // operationally-useful default as the Domains list, so an already-
+        // overdue account surfaces at the top instead of wherever it
+        // happened to land by creation date. A scalar subquery (not a join)
+        // so it can't collide with the unqualified 'status' filter above
+        // (client_subscriptions has its own status column too).
+        $query->orderByRaw('(SELECT expire_date FROM client_subscriptions WHERE client_subscriptions.id = hosting_accounts.client_subscription_id) IS NULL')
+            ->orderByRaw('(SELECT expire_date FROM client_subscriptions WHERE client_subscriptions.id = hosting_accounts.client_subscription_id) ASC');
 
         $paginated = $query->paginate($request->get('per_page', 20));
 
