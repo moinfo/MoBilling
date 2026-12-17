@@ -170,6 +170,29 @@ class DomainController extends Controller
             ] : null);
         });
 
+        // Whatever hosting/email plan is tracked for this domain, if any —
+        // matched the same way RenewalBundleService does (client + label =
+        // domain name), so this agrees with what a renewal would bundle in.
+        $clientIds = $page->getCollection()->pluck('client_id')->filter()->unique()->values();
+        $names = $page->getCollection()->pluck('name')->unique()->values();
+        $hostingSubs = $clientIds->isEmpty() ? collect() : \App\Models\ClientSubscription::withoutGlobalScopes()
+            ->whereIn('client_id', $clientIds)
+            ->whereIn('label', $names)
+            ->whereIn('status', ['active', 'suspended'])
+            ->whereHas('productService', fn ($q) => $q->whereIn('category', ['Web Hosting', 'Business E-mail']))
+            ->with('productService:id,name,category')
+            ->get()
+            ->groupBy(fn ($s) => $s->client_id . '|' . strtolower((string) $s->label));
+        $page->getCollection()->each(function ($d) use ($hostingSubs) {
+            $sub = ($hostingSubs->get($d->client_id . '|' . strtolower($d->name)) ?? collect())
+                ->sortByDesc('expire_date')->first();
+            $d->setAttribute('hosting_plan', $sub ? [
+                'name'     => $sub->productService->name,
+                'category' => $sub->productService->category,
+                'status'   => $sub->status,
+            ] : null);
+        });
+
         return response()->json(['data' => $page]);
     }
 

@@ -439,6 +439,7 @@ export default function Domains() {
                 <Table.Tr>
                   <Table.Th>Domain</Table.Th>
                   <Table.Th>Client</Table.Th>
+                  <Table.Th>Hosting</Table.Th>
                   {(can('domains.settings') || can('domains.create')) && <Table.Th>Registrar</Table.Th>}
                   <Table.Th>Registered</Table.Th>
                   <Table.Th>Expires</Table.Th>
@@ -471,6 +472,17 @@ export default function Domains() {
                         </Group>
                       </Table.Td>
                       <Table.Td><Text size="sm">{d.client?.name ?? '—'}</Text></Table.Td>
+                      <Table.Td>
+                        {d.hosting_plan ? (
+                          <Tooltip label={`${d.hosting_plan.category} — ${d.hosting_plan.status}`}>
+                            <Badge size="sm" variant="light" color={d.hosting_plan.status === 'suspended' ? 'orange' : 'teal'}>
+                              {d.hosting_plan.name}
+                            </Badge>
+                          </Tooltip>
+                        ) : (
+                          <Text size="sm" c="dimmed">—</Text>
+                        )}
+                      </Table.Td>
                       {(can('domains.settings') || can('domains.create')) && (
                         <Table.Td>
                           <RegistrarBadge v={d.registrar_view} canCheck={can('domains.settings')} domainId={d.id}

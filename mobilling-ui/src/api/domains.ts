@@ -21,6 +21,8 @@ export interface DomainRecord {
     total: number;
     due_date: string | null;
   } | null;
+  /** Hosting/email plan tracked for this domain (same client + label match a renewal would bundle), if any. */
+  hosting_plan: { name: string; category: string; status: string } | null;
 }
 
 export interface RegistrarView {
