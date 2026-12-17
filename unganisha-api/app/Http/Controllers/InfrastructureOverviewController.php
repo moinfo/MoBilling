@@ -44,7 +44,11 @@ class InfrastructureOverviewController extends Controller
                 $pointsTo = $a->domain ? $linodePointsTo->get(strtolower($a->domain)) : null;
                 return [
                     'id'             => $a->id,
-                    'platform'       => 'cPanel',
+                    // DNS-flagged as moved to Linode? Then it belongs under
+                    // the Linode filter/count too, not cPanel — the Server
+                    // column already shows "Linode" for it, so platform
+                    // (used for filtering) should agree.
+                    'platform'       => $pointsTo ? 'Linode' : 'cPanel',
                     'server'         => $pointsTo ? 'Linode' : ($a->server?->name ?? 'cPanel'),
                     'points_to'      => $pointsTo,
                     'label'          => $a->domain,
@@ -77,6 +81,8 @@ class InfrastructureOverviewController extends Controller
             ]);
 
         $all = $cpanelRows->concat($linodeRows);
+        $cpanelCount = $all->where('platform', 'cPanel')->count();
+        $linodeCount = $all->where('platform', 'Linode')->count();
 
         if ($request->filled('platform')) {
             $all = $all->where('platform', $request->platform);
@@ -117,8 +123,8 @@ class InfrastructureOverviewController extends Controller
             'current_page' => $page,
             'last_page'    => max((int) ceil($total / $perPage), 1),
             'total'        => $total,
-            'cpanel_count' => $cpanelRows->count(),
-            'linode_count' => $linodeRows->count(),
+            'cpanel_count' => $cpanelCount,
+            'linode_count' => $linodeCount,
         ]]);
     }
 }
