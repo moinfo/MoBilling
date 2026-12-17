@@ -129,27 +129,33 @@ class FredHttpDriver implements RegistrarDriver
     {
         $all = [];
         $path = '/api/domains/';
-        // Guards against a bridge pagination bug seen live: 'next' pointed at
-        // the same page forever (e.g. always "?page=2"), which turned this
-        // into an infinite loop — 120k+ identical requests logged in minutes
-        // before a stuck worker was killed by hand. Both a repeat-path check
-        // and a hard page cap, since either alone depends on the bug staying
-        // exactly this shape.
-        $seenPaths = [];
+        $query = [];
+        // Guards against this ever looping again (it genuinely did, live:
+        // 120k+ identical requests in minutes before a stuck worker was
+        // killed by hand) — real cause was call() losing the page number
+        // (see below), but a repeat-path check + hard page cap stay as a
+        // backstop regardless of what causes a future "next" to stick.
+        $seenKeys = [];
         $maxPages = 500;
         $pages = 0;
         while ($path) {
-            if (isset($seenPaths[$path]) || ++$pages > $maxPages) {
+            $key = $path . '?' . http_build_query($query);
+            if (isset($seenKeys[$key]) || ++$pages > $maxPages) {
                 throw new RegistrarApiException('listAll', 'Registry pagination did not terminate — the bridge kept returning a page already fetched.');
             }
-            $seenPaths[$path] = true;
+            $seenKeys[$key] = true;
 
             // Seen transiently fail on an otherwise-fine page under load;
             // one retry clears it rather than losing the rest of the list.
+            // $path must stay a bare path (no "?..."): call() appends
+            // $query itself via Guzzle's query option, which REPLACES
+            // (doesn't merge with) any query string already in the URL —
+            // baking "?page=2" into $path here silently dropped it,
+            // making every page after the first re-fetch page 1 forever.
             try {
-                $json = $this->call('get', $path);
+                $json = $this->call('get', $path, $query);
             } catch (RegistrarApiException $e) {
-                $json = $this->call('get', $path);
+                $json = $this->call('get', $path, $query);
             }
             $all = array_merge($all, $json['results'] ?? []);
             $next = $json['next'] ?? null;
@@ -157,7 +163,8 @@ class FredHttpDriver implements RegistrarDriver
                 break;
             }
             $parsed = parse_url($next);
-            $path = ($parsed['path'] ?? '/api/domains/') . (isset($parsed['query']) ? '?' . $parsed['query'] : '');
+            $path = $parsed['path'] ?? '/api/domains/';
+            parse_str($parsed['query'] ?? '', $query);
         }
 
         return $all;
