@@ -103,6 +103,7 @@ export default function Domains() {
   const [bulkRun, setBulkRun] = useState<null | 'sync' | 'lookup'>(null);
   const [registrarFilter, setRegistrarFilter] = useState('');
   const [invoiceFilter, setInvoiceFilter] = useState('');
+  const [hostingFilter, setHostingFilter] = useState('');
   const [ncRegister, setNcRegister] = useState<DomainRecord | null>(null);
   const [logsFor, setLogsFor] = useState<DomainRecord | null>(null);
   const [renewFor, setRenewFor] = useState<DomainRecord | null>(null);
@@ -119,6 +120,7 @@ export default function Domains() {
   if (search) params.search = search;
   if (registrarFilter) params.registrar = registrarFilter;
   if (invoiceFilter) params.invoice_status = invoiceFilter;
+  if (hostingFilter) params.hosting = hostingFilter;
 
   // stat card click: toggle the corresponding filter
   const filterByStatus = (status: string) => {
@@ -424,6 +426,12 @@ export default function Domains() {
             { value: 'none', label: 'No invoice' },
             { value: 'unpaid', label: 'Unpaid invoice' },
             { value: 'paid', label: 'Paid' },
+          ]} />
+        <Select size="xs" placeholder="Hosting: All" clearable w={170}
+          value={hostingFilter || null} onChange={(v) => { setHostingFilter(v ?? ''); setPage(1); }}
+          data={[
+            { value: 'with', label: 'Has hosting plan' },
+            { value: 'without', label: 'No hosting plan' },
           ]} />
       </Group>
 

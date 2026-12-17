@@ -143,6 +143,17 @@ class DomainController extends Controller
             };
         }
 
+        if ($request->filled('hosting')) {
+            // Same match a renewal bundle uses (client + label = domain name).
+            $hostingSub = fn ($q) => $q->from('client_subscriptions')
+                ->join('product_services', 'product_services.id', '=', 'client_subscriptions.product_service_id')
+                ->whereColumn('client_subscriptions.client_id', 'domains.client_id')
+                ->whereRaw('LOWER(client_subscriptions.label) = LOWER(domains.name)')
+                ->whereIn('client_subscriptions.status', ['active', 'suspended'])
+                ->whereIn('product_services.category', ['Web Hosting', 'Business E-mail']);
+            $request->hosting === 'with' ? $query->whereExists($hostingSub) : $query->whereNotExists($hostingSub);
+        }
+
         $page = $query->paginate(min((int) $request->get('per_page', 20), 100));
 
         // Staff-only registrar view (never part of the portal responses).
