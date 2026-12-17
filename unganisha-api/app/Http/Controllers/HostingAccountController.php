@@ -1032,9 +1032,9 @@ class HostingAccountController extends Controller
         // otherwise a flagged row on page 3 would never surface, since the
         // flag is normally computed only across the current page's rows.
         if ($request->boolean('linode_flagged')) {
-            $candidates = (clone $query)->with('server:id,hostname')->get(['id', 'domain', 'server_id']);
+            $candidates = (clone $query)->with('server:id,hostname')->get(['id', 'domain', 'server_id', 'package']);
             $flagged = (new LinodeDnsMatcher())->flaggedDomains($candidates);
-            $query->whereIn('domain', $candidates->pluck('domain')->filter(fn ($n) => $flagged->has(strtolower($n)))->unique()->values());
+            $query->whereIn('domain', $candidates->filter(fn ($c) => $flagged->has($c->id))->pluck('domain')->unique()->values());
         }
 
         // Soonest-expiring (or already past due) hosting plan first — same
@@ -1069,7 +1069,7 @@ class HostingAccountController extends Controller
 
         $paginated->getCollection()->transform(function ($account) use ($domainExpiry, $latestLogBySub, $linodePointsTo) {
             $account->domain_expires_at = $domainExpiry->get($account->domain)?->toDateString();
-            $account->linode_points_to = $linodePointsTo->get(strtolower($account->domain)) ?? [];
+            $account->linode_points_to = $linodePointsTo->get($account->id) ?? [];
             $log = $account->subscription ? $latestLogBySub->get($account->subscription->id) : null;
             $account->latest_invoice = $log?->document ? [
                 'id'              => $log->document->id,

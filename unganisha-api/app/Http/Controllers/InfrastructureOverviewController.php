@@ -41,7 +41,7 @@ class InfrastructureOverviewController extends Controller
 
         $cpanelRows = $cpanelAccounts
             ->map(function ($a) use ($trackedCpanelDomains, $linodePointsTo) {
-                $pointsTo = $a->domain ? $linodePointsTo->get(strtolower($a->domain)) : null;
+                $pointsTo = $linodePointsTo->get($a->id);
                 return [
                     'id'             => $a->id,
                     // DNS-flagged as moved to Linode? Then it belongs under

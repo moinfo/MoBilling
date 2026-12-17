@@ -26,8 +26,16 @@ class LinodeDnsMatcher
      * by a real visitor and prove nothing either way — confirmed live for
      * robinashop.co.tz, which has such a stale pre-created zone.
      *
+     * Keyed by each HostingAccount's own id, not its domain name — several
+     * domains have more than one cPanel account (e.g. a "System" web
+     * hosting package plus a separate email-only package for the same
+     * domain), and only the website-serving one can ever be legitimately
+     * flagged; keying by domain name would leak that flag onto the other,
+     * unrelated account for the same domain too (confirmed live for
+     * plmstore.co.tz / catego.co.tz).
+     *
      * @param  \Illuminate\Support\Collection<int,\App\Models\HostingAccount>  $accounts  must have `server` loaded
-     * @return \Illuminate\Support\Collection<string,array<string>> keyed by lowercased domain name, value = the zone's apex IPs
+     * @return \Illuminate\Support\Collection<string,array<string>> keyed by HostingAccount id, value = the zone's apex IPs
      */
     public function flaggedDomains($accounts)
     {
@@ -65,6 +73,16 @@ class LinodeDnsMatcher
                 continue;
             }
 
+            // An email-only cPanel package (e.g. a client's real website
+            // runs on Linode via a separate Web Hosting subscription, while
+            // this cPanel account only provides their mailboxes) never owns
+            // the domain's apex A record — mail is routed by MX, not the
+            // apex IP — so comparing apex IPs proves nothing for these and
+            // always "flags" them. Confirmed live for sephilsapphire.co.tz.
+            if (str_contains(strtolower((string) $account->package), 'e-mail')) {
+                continue;
+            }
+
             $apexIps = $apexIpsByLowerName->get($label);
             $serverIp = $account->server_id ? $serverIpById->get($account->server_id) : null;
             // Need both sides to compare — an unresolved server IP or a
@@ -74,7 +92,7 @@ class LinodeDnsMatcher
             }
 
             if (!in_array($serverIp, $apexIps, true)) {
-                $flagged->put($label, collect($apexIps)->map(fn ($ip) => $labelByIp->get($ip, $ip))->values()->all());
+                $flagged->put($account->id, collect($apexIps)->map(fn ($ip) => $labelByIp->get($ip, $ip))->values()->all());
             }
         }
 
