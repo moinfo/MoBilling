@@ -951,6 +951,38 @@ class DomainController extends Controller
     }
 
     /**
+     * Reactivates every tracked hosting/email subscription for this domain
+     * that's currently suspended — a plain status update, same as changing
+     * it anywhere else. ClientSubscriptionObserver already reacts to this
+     * exact transition (status -> 'active') by dispatching
+     * ReactivateHostingAccount for the real cPanel account behind it, so
+     * this correctly un-suspends the account too, not just the billing
+     * record — no WHM call needed here directly.
+     */
+    public function unsuspendHosting(Domain $domain)
+    {
+        $subs = \App\Models\ClientSubscription::query()
+            ->where('client_id', $domain->client_id)
+            ->whereRaw('LOWER(label) = ?', [strtolower($domain->name)])
+            ->where('status', 'suspended')
+            ->whereHas('productService', fn ($q) => $q->whereIn('category', ['Web Hosting', 'Business E-mail']))
+            ->with('productService:id,name')
+            ->get();
+
+        if ($subs->isEmpty()) {
+            return response()->json(['message' => "No suspended hosting/email plan found for {$domain->name}."], 422);
+        }
+
+        foreach ($subs as $sub) {
+            $sub->update(['status' => 'active']);
+        }
+
+        return response()->json([
+            'message' => 'Unsuspended: ' . $subs->pluck('productService.name')->implode(', ') . '.',
+        ]);
+    }
+
+    /**
      * Marks a domain — expired or still live — as cancelled: the client
      * has confirmed they won't renew. Removes any tracked hosting/email
      * plan for it too. Bookkeeping only: never touches the real registry

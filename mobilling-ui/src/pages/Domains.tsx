@@ -12,13 +12,13 @@ import {
   IconSearch, IconWorldWww, IconPlus, IconHistory, IconRefresh, IconKey,
   IconCheck, IconX, IconCopy, IconWorld, IconWallet, IconArrowsLeftRight, IconClockExclamation, IconAlertTriangle,
   IconHourglass, IconRepeat, IconShieldCheck, IconShieldOff, IconRotateClockwise, IconWorldCheck, IconServer, IconTrash,
-  IconRosetteDiscountCheckFilled, IconRosetteDiscountCheck,
+  IconRosetteDiscountCheckFilled, IconRosetteDiscountCheck, IconPlayerPlay,
 } from '@tabler/icons-react';
 import {
   checkDomain, suggestDomains, getDomains, getDomainStats, getRegistrarCredit, getDomainLogs, orderDomain, renewDomain, retryDomain,
   confirmManualRegistration, confirmManualRenewal,
   getDomainAuthInfo, setDomainAutoRenew, describeDomainAction, addExistingDomain, assignHostingToDomain, syncHostingDateToDomain, deleteExpiredDomain,
-  cancelDomainHostingOnly,
+  cancelDomainHostingOnly, unsuspendDomainHosting,
   toggleDomainVerified, bundleHostingIntoInvoice, mergeDomainInvoices,
   createCreditTransfer, completeCreditTransfer, cancelCreditTransfer, RegistrarCredit, TransferEmail,
   DomainRecord, DomainCheckResult, DomainLogRow, DOMAIN_STATUS_COLORS,
@@ -104,6 +104,7 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
   const [mergingInvoicesId, setMergingInvoicesId] = useState<string | null>(null);
   const [viewInvoiceId, setViewInvoiceId] = useState<string | null>(null);
   const [cancellingHostingId, setCancellingHostingId] = useState<string | null>(null);
+  const [unsuspendingHostingId, setUnsuspendingHostingId] = useState<string | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState(archiveMode ? 'cancelled' : '');
   const [expiringOnly, setExpiringOnly] = useState(false);
@@ -290,6 +291,19 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
         }
       },
     });
+  };
+
+  const unsuspendHostingAction = async (d: DomainRecord) => {
+    setUnsuspendingHostingId(d.id);
+    try {
+      const res = await unsuspendDomainHosting(d.id);
+      qc.invalidateQueries({ queryKey: ['domains'] });
+      notifications.show({ message: res.data.message, color: 'teal' });
+    } catch (e: any) {
+      notifications.show({ message: e?.response?.data?.message ?? 'Could not unsuspend hosting.', color: 'red' });
+    } finally {
+      setUnsuspendingHostingId(null);
+    }
   };
 
   const cancelHostingOnly = (d: DomainRecord) => {
@@ -676,6 +690,13 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
                                     {plan.name}
                                   </Badge>
                                 </Tooltip>
+                                {plan.status === 'suspended' && can('domains.create') && (
+                                  <Tooltip label="Unsuspend — also reactivates the real cPanel account behind it">
+                                    <ActionIcon size="xs" variant="light" color="green" loading={unsuspendingHostingId === d.id} onClick={() => unsuspendHostingAction(d)}>
+                                      <IconPlayerPlay size={11} />
+                                    </ActionIcon>
+                                  </Tooltip>
+                                )}
                                 {plan.expire_date && (
                                   <Text size="xs" c={hostingDateMismatch ? 'red' : 'dimmed'} fw={hostingDateMismatch ? 600 : undefined}>
                                     {dayjs(plan.expire_date).format('D MMM YYYY')}

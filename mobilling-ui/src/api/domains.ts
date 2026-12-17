@@ -279,6 +279,10 @@ export const deleteExpiredDomain = (domainId: string) =>
 export const cancelDomainHostingOnly = (domainId: string) =>
   api.post<{ message: string }>(`/domains/${domainId}/cancel-hosting`);
 
+/** Reactivates every suspended tracked hosting/email plan for this domain (also un-suspends the real cPanel account behind it). */
+export const unsuspendDomainHosting = (domainId: string) =>
+  api.post<{ message: string }>(`/domains/${domainId}/unsuspend-hosting`);
+
 /** Toggles manual "reviewed, confirmed correct" status for this domain + its hosting. */
 export const toggleDomainVerified = (domainId: string) =>
   api.post<{ data: DomainRecord; message: string }>(`/domains/${domainId}/toggle-verified`);

@@ -868,6 +868,7 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'tenant'])->group(function ()
     Route::middleware('permission:domains.create')->post('/domains/add-existing', [\App\Http\Controllers\DomainController::class, 'addExisting']);
     Route::middleware('permission:domains.create')->post('/domains/{domain}/assign-hosting', [\App\Http\Controllers\DomainController::class, 'assignHosting']);
     Route::middleware('permission:domains.create')->post('/domains/{domain}/sync-hosting-date', [\App\Http\Controllers\DomainController::class, 'syncHostingDate']);
+    Route::middleware('permission:domains.create')->post('/domains/{domain}/unsuspend-hosting', [\App\Http\Controllers\DomainController::class, 'unsuspendHosting']);
     Route::middleware('permission:domains.delete')->delete('/domains/{domain}', [\App\Http\Controllers\DomainController::class, 'destroy']);
     Route::middleware('permission:domains.delete')->post('/domains/{domain}/cancel-hosting', [\App\Http\Controllers\DomainController::class, 'cancelHosting']);
     Route::middleware('permission:domains.verify')->post('/domains/{domain}/toggle-verified', [\App\Http\Controllers\DomainController::class, 'toggleVerified']);
