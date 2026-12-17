@@ -1,0 +1,83 @@
+<?php
+
+namespace App\Services\Hosting;
+
+use App\Models\Domain;
+use App\Models\LinodeResource;
+
+class LinodeDnsMatcher
+{
+    /**
+     * Domains whose live DNS no longer resolves to their OWN cPanel
+     * server's IP — the only thing that actually proves traffic isn't
+     * hitting cPanel anymore. A Linode instance's label/client_id is NOT a
+     * safe proxy for "our own shared infra, always ignore": confirmed live
+     * that "MoinfoTechMasterServer"/"MoinfoTechSlaveServer" (no client_id)
+     * are ordinary Linode boxes on Linode's own network, unrelated to the
+     * real WHM server (a different host entirely, e.g. ice.superdnssite.com
+     * on SingleHop) — they were already directly serving OTHER clients'
+     * sites outside any resold-VPS billing record. So any domain whose zone
+     * apex IP differs from its own cPanel server's resolved IP is flagged,
+     * regardless of which Linode instance (or none) it matches.
+     *
+     * Excludes domains still on Moinfotech's own shared nsset (NS-MOINFO /
+     * NS-MOINFO2): their real NS delegation is our own DNS, not Linode's, so
+     * a Linode-side zone's A records (if one even exists) are never queried
+     * by a real visitor and prove nothing either way — confirmed live for
+     * robinashop.co.tz, which has such a stale pre-created zone.
+     *
+     * @param  \Illuminate\Support\Collection<int,\App\Models\HostingAccount>  $accounts  must have `server` loaded
+     * @return \Illuminate\Support\Collection<string,array<string>> keyed by lowercased domain name, value = the zone's apex IPs
+     */
+    public function flaggedDomains($accounts)
+    {
+        $domainNames = $accounts->pluck('domain')->filter()->unique()->values();
+        $lowerNames = $domainNames->map(fn ($n) => strtolower($n));
+
+        $nssetByLowerName = Domain::whereIn('name', $domainNames)->get(['name', 'nsset_handle'])
+            ->mapWithKeys(fn ($d) => [strtolower($d->name) => $d->nsset_handle]);
+
+        $apexIpsByLowerName = LinodeResource::where('type', 'domain')
+            ->whereIn('label', $lowerNames)
+            ->get(['label', 'meta'])
+            ->mapWithKeys(fn ($r) => [$r->label => ($r->meta ?? [])['dns']['apex_ips'] ?? []])
+            ->filter(fn ($ips) => !empty($ips));
+
+        // Resolve each unique WHM server's own IP once (not stored on the
+        // Server row — only its hostname is), so dozens of accounts on the
+        // same server don't trigger a DNS lookup each.
+        $serverIpById = $accounts->pluck('server')->filter()->unique('id')
+            ->mapWithKeys(function ($server) {
+                $resolved = $server->hostname ? gethostbyname($server->hostname) : false;
+                return [$server->id => ($resolved && $resolved !== $server->hostname) ? $resolved : null];
+            });
+
+        // Label an IP with its Linode instance name when it is one, so the
+        // UI can say "points to IkumiTech" instead of a bare IP — purely
+        // cosmetic, falls back to the IP itself for anything else.
+        $labelByIp = LinodeResource::where('type', 'instance')->get(['label', 'ipv4'])
+            ->flatMap(fn ($r) => collect($r->ipv4 ?? [])->mapWithKeys(fn ($ip) => [$ip => $r->label]));
+
+        $flagged = collect();
+        foreach ($accounts as $account) {
+            $label = strtolower($account->domain);
+            if (str_starts_with((string) $nssetByLowerName->get($label), 'NS-MOINFO')) {
+                continue;
+            }
+
+            $apexIps = $apexIpsByLowerName->get($label);
+            $serverIp = $account->server_id ? $serverIpById->get($account->server_id) : null;
+            // Need both sides to compare — an unresolved server IP or a
+            // missing/empty zone proves nothing, so don't flag on a guess.
+            if (!$apexIps || !$serverIp) {
+                continue;
+            }
+
+            if (!in_array($serverIp, $apexIps, true)) {
+                $flagged->put($label, collect($apexIps)->map(fn ($ip) => $labelByIp->get($ip, $ip))->values()->all());
+            }
+        }
+
+        return $flagged;
+    }
+}

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Domain;
 use App\Models\HostingAccount;
 use App\Models\LinodeResource;
+use App\Services\Hosting\LinodeDnsMatcher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 
@@ -21,12 +22,13 @@ class InfrastructureOverviewController extends Controller
     {
         $tenantId = auth()->user()->tenant_id;
 
-        $cpanelDomains = HostingAccount::with(['subscription.client:id,name'])
-            ->get()
-            ->map(fn ($a) => $a->domain)
-            ->filter()
-            ->unique()
-            ->values();
+        $cpanelAccounts = HostingAccount::with(['subscription.client:id,name', 'server:id,name,hostname'])->get();
+        $cpanelDomains = $cpanelAccounts->map(fn ($a) => $a->domain)->filter()->unique()->values();
+
+        // A cPanel account whose domain's live DNS no longer points at its
+        // own cPanel server — the site actually moved to Linode even though
+        // its hosting record here still says cPanel (e.g. leruma.co.tz).
+        $linodePointsTo = (new LinodeDnsMatcher())->flaggedDomains($cpanelAccounts);
         // Active/expired Domain rows matching any of this page's cPanel
         // account domains — same name-match convention used throughout
         // the hosting integration (no FK between the two tables).
@@ -37,13 +39,14 @@ class InfrastructureOverviewController extends Controller
             ->map(fn ($n) => strtolower($n))
             ->flip();
 
-        $cpanelRows = HostingAccount::with(['subscription.client:id,name', 'server:id,name'])
-            ->get()
-            ->map(function ($a) use ($trackedCpanelDomains) {
+        $cpanelRows = $cpanelAccounts
+            ->map(function ($a) use ($trackedCpanelDomains, $linodePointsTo) {
+                $pointsTo = $a->domain ? $linodePointsTo->get(strtolower($a->domain)) : null;
                 return [
                     'id'             => $a->id,
                     'platform'       => 'cPanel',
-                    'server'         => $a->server?->name ?? 'cPanel',
+                    'server'         => $pointsTo ? 'Linode' : ($a->server?->name ?? 'cPanel'),
+                    'points_to'      => $pointsTo,
                     'label'          => $a->domain,
                     'client'         => $a->subscription?->client?->name,
                     'client_id'      => $a->subscription?->client?->id,
@@ -62,6 +65,7 @@ class InfrastructureOverviewController extends Controller
                 'id'             => $r->id,
                 'platform'       => 'Linode',
                 'server'         => 'Linode',
+                'points_to'      => null,
                 'label'          => $r->label,
                 'client'         => $r->client?->name,
                 'client_id'      => $r->client_id,

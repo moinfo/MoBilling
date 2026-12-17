@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Title, Stack, Group, Table, Badge, Text, Paper, Select, TextInput, Loader, Center, Pagination, Anchor,
+  Title, Stack, Group, Table, Badge, Text, Paper, Select, TextInput, Loader, Center, Pagination, Anchor, Tooltip,
 } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { IconSearch, IconExternalLink } from '@tabler/icons-react';
@@ -16,7 +16,7 @@ function ExpiryText({ date }: { date: string | null | undefined }) {
   return <Text size="xs" c={color} fw={color ? 600 : undefined}>{d.format('D MMM YYYY')}</Text>;
 }
 
-const PLATFORM_COLORS: Record<string, string> = { cPanel: 'violet', Linode: 'cyan' };
+const SERVER_COLORS: Record<string, string> = { Linode: 'cyan' };
 
 export default function InfrastructureOverview() {
   const navigate = useNavigate();
@@ -96,7 +96,12 @@ export default function InfrastructureOverview() {
                 {rows.map((r) => (
                   <Table.Tr key={`${r.platform}-${r.id}`}>
                     <Table.Td>
-                      <Badge size="sm" variant="light" color={PLATFORM_COLORS[r.platform] ?? 'gray'}>{r.server}</Badge>
+                      <Badge size="sm" variant="light" color={SERVER_COLORS[r.server] ?? 'violet'}>{r.server}</Badge>
+                      {r.points_to && r.points_to.length > 0 && (
+                        <Tooltip label={`cPanel account exists, but DNS now points to: ${r.points_to.join(', ')}`}>
+                          <Text size="xs" c="orange" mt={2}>moved from cPanel</Text>
+                        </Tooltip>
+                      )}
                     </Table.Td>
                     <Table.Td><Text size="sm" fw={500}>{r.label}</Text></Table.Td>
                     <Table.Td><Text size="sm">{r.client ?? '—'}</Text></Table.Td>
