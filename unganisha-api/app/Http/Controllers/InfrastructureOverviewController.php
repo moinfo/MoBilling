@@ -37,12 +37,13 @@ class InfrastructureOverviewController extends Controller
             ->map(fn ($n) => strtolower($n))
             ->flip();
 
-        $cpanelRows = HostingAccount::with(['subscription.client:id,name'])
+        $cpanelRows = HostingAccount::with(['subscription.client:id,name', 'server:id,name'])
             ->get()
             ->map(function ($a) use ($trackedCpanelDomains) {
                 return [
                     'id'             => $a->id,
                     'platform'       => 'cPanel',
+                    'server'         => $a->server?->name ?? 'cPanel',
                     'label'          => $a->domain,
                     'client'         => $a->subscription?->client?->name,
                     'client_id'      => $a->subscription?->client?->id,
@@ -60,6 +61,7 @@ class InfrastructureOverviewController extends Controller
             ->map(fn ($r) => [
                 'id'             => $r->id,
                 'platform'       => 'Linode',
+                'server'         => 'Linode',
                 'label'          => $r->label,
                 'client'         => $r->client?->name,
                 'client_id'      => $r->client_id,

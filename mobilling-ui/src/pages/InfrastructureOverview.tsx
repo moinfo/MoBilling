@@ -82,7 +82,7 @@ export default function InfrastructureOverview() {
             <Table striped highlightOnHover verticalSpacing="xs">
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th>Platform</Table.Th>
+                  <Table.Th>Server</Table.Th>
                   <Table.Th>Domain / Label</Table.Th>
                   <Table.Th>Client</Table.Th>
                   <Table.Th>Plan</Table.Th>
@@ -96,7 +96,7 @@ export default function InfrastructureOverview() {
                 {rows.map((r) => (
                   <Table.Tr key={`${r.platform}-${r.id}`}>
                     <Table.Td>
-                      <Badge size="sm" variant="light" color={PLATFORM_COLORS[r.platform] ?? 'gray'}>{r.platform}</Badge>
+                      <Badge size="sm" variant="light" color={PLATFORM_COLORS[r.platform] ?? 'gray'}>{r.server}</Badge>
                     </Table.Td>
                     <Table.Td><Text size="sm" fw={500}>{r.label}</Text></Table.Td>
                     <Table.Td><Text size="sm">{r.client ?? '—'}</Text></Table.Td>

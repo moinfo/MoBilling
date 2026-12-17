@@ -3,6 +3,7 @@ import api from './axios';
 export interface InfrastructureRow {
   id: string;
   platform: 'cPanel' | 'Linode';
+  server: string;
   label: string;
   client: string | null;
   client_id: string | null;
