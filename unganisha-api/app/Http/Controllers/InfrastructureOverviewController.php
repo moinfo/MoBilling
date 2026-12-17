@@ -100,6 +100,13 @@ class InfrastructureOverviewController extends Controller
         if ($request->filled('status')) {
             $all = $all->where('status', $request->status);
         }
+        if ($request->boolean('removed_on_server')) {
+            // Collection::where() uses loose (==) comparison by default,
+            // and null == false is true in PHP — would wrongly include
+            // every "unknown" row (e.g. real Linode VPS instances, which
+            // deliberately carry exists_on_server = null, not false).
+            $all = $all->where('exists_on_server', '===', false);
+        }
         if ($request->filled('search')) {
             $s = strtolower($request->search);
             $all = $all->filter(fn ($r) => str_contains(strtolower((string) $r['label']), $s)

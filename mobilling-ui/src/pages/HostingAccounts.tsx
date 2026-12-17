@@ -161,6 +161,7 @@ export default function HostingAccounts() {
   const [domainTrackedFilter, setDomainTrackedFilter] = useState<string>('');
   const [search, setSearch] = useState('');
   const [linodeFlaggedOnly, setLinodeFlaggedOnly] = useState(false);
+  const [removedOnServerOnly, setRemovedOnServerOnly] = useState(false);
   const [page, setPage] = useState(1);
   const [logsFor, setLogsFor] = useState<HostingAccount | null>(null);
   const [pkgFor, setPkgFor] = useState<HostingAccount | null>(null);
@@ -172,6 +173,7 @@ export default function HostingAccounts() {
   if (statusFilter) params.status = statusFilter;
   if (search) params.search = search;
   if (linodeFlaggedOnly) params.linode_flagged = '1';
+  if (removedOnServerOnly) params.removed_on_server = '1';
   if (domainTrackedFilter) params.domain_tracked = domainTrackedFilter;
 
   const { data, isLoading } = useQuery({
@@ -291,6 +293,13 @@ export default function HostingAccounts() {
           onClick={() => { setLinodeFlaggedOnly((v) => !v); setPage(1); }}
         >
           Moved to Linode
+        </Button>
+        <Button
+          size="xs" variant={removedOnServerOnly ? 'filled' : 'light'} color="red"
+          leftSection={<IconAlertTriangle size={14} />}
+          onClick={() => { setRemovedOnServerOnly((v) => !v); setPage(1); }}
+        >
+          Removed on server
         </Button>
         <Select
           size="xs" placeholder="Domain: All" clearable w={190}

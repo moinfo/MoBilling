@@ -1038,6 +1038,15 @@ class HostingAccountController extends Controller
             $query->whereIn('domain', $candidates->filter(fn ($c) => $flagged->has($c->id))->pluck('domain')->unique()->values());
         }
 
+        // Same pre-pagination requirement as "Moved to Linode" above — the
+        // flag only exists for rows actually fetched, so filter before
+        // paginate() or a removed account on page 3 would never surface.
+        if ($request->boolean('removed_on_server')) {
+            $candidates = (clone $query)->get(['id', 'cpanel_username', 'server_id']);
+            $existsOnServer = (new WhmAccountExistenceChecker())->check($candidates);
+            $query->whereIn('id', $candidates->filter(fn ($c) => $existsOnServer->get($c->id) === false)->pluck('id'));
+        }
+
         // Soonest-expiring (or already past due) hosting plan first — same
         // operationally-useful default as the Domains list, so an already-
         // overdue account surfaces at the top instead of wherever it

@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import {
-  Title, Stack, Group, Table, Badge, Text, Paper, Select, TextInput, Loader, Center, Pagination, Anchor, Tooltip,
+  Title, Stack, Group, Table, Badge, Text, Paper, Select, TextInput, Loader, Center, Pagination, Anchor, Tooltip, Button,
 } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
-import { IconSearch, IconExternalLink, IconArrowsSort, IconArrowUp, IconArrowDown } from '@tabler/icons-react';
+import { IconSearch, IconExternalLink, IconArrowsSort, IconArrowUp, IconArrowDown, IconAlertTriangle } from '@tabler/icons-react';
 import { useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { getInfrastructureOverview } from '../api/infrastructure';
@@ -46,6 +46,7 @@ export default function InfrastructureOverview() {
   const navigate = useNavigate();
   const [platformFilter, setPlatformFilter] = useState('');
   const [domainTrackedFilter, setDomainTrackedFilter] = useState('');
+  const [removedOnServerOnly, setRemovedOnServerOnly] = useState(false);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [sortBy, setSortBy] = useState('expires_at');
@@ -66,6 +67,7 @@ export default function InfrastructureOverview() {
   };
   if (platformFilter) params.platform = platformFilter;
   if (domainTrackedFilter) params.domain_tracked = domainTrackedFilter;
+  if (removedOnServerOnly) params.removed_on_server = '1';
   if (search) params.search = search;
 
   const { data, isLoading } = useQuery({
@@ -110,6 +112,13 @@ export default function InfrastructureOverview() {
             { value: 'without', label: "Domain isn't ours (hosting only)" },
           ]}
         />
+        <Button
+          size="xs" variant={removedOnServerOnly ? 'filled' : 'light'} color="red"
+          leftSection={<IconAlertTriangle size={14} />}
+          onClick={() => { setRemovedOnServerOnly((v) => !v); setPage(1); }}
+        >
+          Removed on server
+        </Button>
       </Group>
 
       <Paper withBorder radius="md">

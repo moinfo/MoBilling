@@ -27,5 +27,5 @@ export interface InfrastructureOverview {
 
 export const getInfrastructureOverview = (params: {
   page?: number; per_page?: number; platform?: string; domain_tracked?: string; status?: string; search?: string;
-  sort_by?: string; sort_dir?: 'asc' | 'desc';
+  sort_by?: string; sort_dir?: 'asc' | 'desc'; removed_on_server?: string;
 }) => api.get<{ data: InfrastructureOverview }>('/infrastructure-overview', { params });
