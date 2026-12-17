@@ -7,6 +7,8 @@ export interface InfrastructureRow {
   points_to: string[] | null;
   exists_on_server: boolean | null;
   billed_for: string | null;
+  total_charge: number | null;
+  charge_breakdown: string | null;
   label: string;
   client: string | null;
   client_id: string | null;

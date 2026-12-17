@@ -7,6 +7,7 @@ import { IconSearch, IconExternalLink, IconArrowsSort, IconArrowUp, IconArrowDow
 import { useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { getInfrastructureOverview } from '../api/infrastructure';
+import { formatCurrency } from '../utils/formatCurrency';
 
 function ExpiryText({ date }: { date: string | null | undefined }) {
   if (!date) return <Text size="xs" c="dimmed">—</Text>;
@@ -135,6 +136,7 @@ export default function InfrastructureOverview() {
                   <SortableHeader column="client" label="Client" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
                   <Table.Th>Plan</Table.Th>
                   <Table.Th>Billed for</Table.Th>
+                  <Table.Th>Total charge</Table.Th>
                   <SortableHeader column="status" label="Status" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
                   <SortableHeader column="expires_at" label="Expires" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
                   <Table.Th>Our domain?</Table.Th>
@@ -159,6 +161,15 @@ export default function InfrastructureOverview() {
                     <Table.Td><Text size="sm">{r.client ?? '—'}</Text></Table.Td>
                     <Table.Td><Text size="xs" c="dimmed">{r.plan ?? '—'}</Text></Table.Td>
                     <Table.Td><Text size="xs">{r.billed_for ?? '—'}</Text></Table.Td>
+                    <Table.Td>
+                      {r.total_charge != null ? (
+                        <Tooltip label={r.charge_breakdown ?? ''} multiline w={260}>
+                          <Text size="xs" fw={500}>{formatCurrency(r.total_charge)}</Text>
+                        </Tooltip>
+                      ) : (
+                        <Text size="xs" c="dimmed">—</Text>
+                      )}
+                    </Table.Td>
                     <Table.Td>
                       <Badge size="sm" variant="light">{r.status}</Badge>
                       {r.exists_on_server === false && (
@@ -195,7 +206,7 @@ export default function InfrastructureOverview() {
                   </Table.Tr>
                 ))}
                 {rows.length === 0 && (
-                  <Table.Tr><Table.Td colSpan={10}><Center p="md"><Text c="dimmed" size="sm">No results</Text></Center></Table.Td></Table.Tr>
+                  <Table.Tr><Table.Td colSpan={11}><Center p="md"><Text c="dimmed" size="sm">No results</Text></Center></Table.Td></Table.Tr>
                 )}
               </Table.Tbody>
             </Table>

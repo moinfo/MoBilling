@@ -143,15 +143,34 @@ class InfrastructureOverviewController extends Controller
         $bundleSubs = \App\Models\ClientSubscription::where('tenant_id', $tenantId)
             ->whereIn('client_id', $clientIds)
             ->whereNotIn('status', ['cancelled'])
-            ->with('productService:id,category')
-            ->get(['id', 'label', 'client_id', 'product_service_id', 'status']);
-        $billedForByKey = $bundleSubs
+            ->with('productService:id,category,price')
+            ->get(['id', 'label', 'client_id', 'product_service_id', 'status', 'quantity', 'recurring_amount', 'metadata']);
+        $bundleByKey = $bundleSubs
             ->filter(fn ($s) => $s->label && $labels->contains(strtolower($s->label)))
-            ->groupBy(fn ($s) => strtolower($s->label) . '|' . $s->client_id)
+            ->groupBy(fn ($s) => strtolower($s->label) . '|' . $s->client_id);
+        $billedForByKey = $bundleByKey
             ->map(fn ($group) => $group->pluck('productService.category')->filter()->unique()->values()->implode(' + '));
+        // Same price-resolution rule as RecurringInvoiceService::buildLineItems()
+        // (price_override via metadata + recurring_amount, else the product's
+        // own price) — an approximation for display only, not a real invoice.
+        $chargeByKey = $bundleByKey->map(function ($group) {
+            $lines = $group->map(function ($s) {
+                $hasOverride = is_array($s->metadata ?? null) && !empty($s->metadata['price_override']) && $s->recurring_amount !== null;
+                $unitPrice = $hasOverride ? (float) $s->recurring_amount : (float) ($s->productService->price ?? 0);
+                return ['category' => $s->productService->category ?? 'Other', 'amount' => $s->quantity * $unitPrice];
+            });
+            return [
+                'total'     => $lines->sum('amount'),
+                'breakdown' => $lines->map(fn ($l) => $l['category'] . ': ' . number_format($l['amount'])),
+            ];
+        });
 
-        $items = $items->map(function ($r) use ($billedForByKey) {
-            $r['billed_for'] = $billedForByKey->get(strtolower((string) $r['label']) . '|' . $r['client_id']) ?: null;
+        $items = $items->map(function ($r) use ($billedForByKey, $chargeByKey) {
+            $key = strtolower((string) $r['label']) . '|' . $r['client_id'];
+            $r['billed_for'] = $billedForByKey->get($key) ?: null;
+            $charge = $chargeByKey->get($key);
+            $r['total_charge'] = $charge['total'] ?? null;
+            $r['charge_breakdown'] = $charge ? $charge['breakdown']->implode(', ') : null;
             return $r;
         });
 
