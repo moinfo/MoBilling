@@ -5,6 +5,7 @@ namespace App\Jobs\Hosting;
 use App\Models\ClientSubscription;
 use App\Models\HostingAccount;
 use App\Notifications\HostingAccountProvisionedNotification;
+use App\Services\Hosting\LinodeDnsMatcher;
 use App\Services\WhmService;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -82,6 +83,27 @@ class ProvisionHostingAccount extends BaseHostingJob
                 'meta'                   => ['adopted_from_whmcs' => true],
             ]);
             return;
+        }
+
+        // Domain's DNS already lives on Linode (shared infra or a dedicated
+        // VPS) — a fresh cPanel account here would just be dead weight
+        // nobody uses. Doesn't apply to email-only packages: mail is routed
+        // by MX, not the apex A record, so they're unrelated to where the
+        // website itself is hosted. Confirmed live for leruma.co.tz /
+        // mainstore.co.tz's "Web Plus Hosting" subscription.
+        $packageName = (string) ($product->cpanel_package ?? '');
+        if (!str_contains(strtolower($packageName), 'e-mail')) {
+            $pointsTo = app(LinodeDnsMatcher::class)->domainPointsAwayFromServer($domain, $server);
+            if ($pointsTo) {
+                Log::info("ProvisionHostingAccount: {$domain} DNS already points to Linode, skipping cPanel provisioning", [
+                    'subscription_id' => $sub->id,
+                    'points_to'       => $pointsTo,
+                ]);
+                $meta = $sub->metadata ?? [];
+                $meta['provision_skipped'] = ['reason' => 'dns_points_to_linode', 'points_to' => $pointsTo, 'at' => now()->toIso8601String()];
+                ClientSubscription::withoutGlobalScopes()->whereKey($sub->id)->update(['metadata' => $meta]);
+                return;
+            }
         }
 
         $username = $this->usernameFor($domain, $server->id);

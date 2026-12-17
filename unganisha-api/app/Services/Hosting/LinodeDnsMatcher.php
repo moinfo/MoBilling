@@ -98,4 +98,43 @@ class LinodeDnsMatcher
 
         return $flagged;
     }
+
+    /**
+     * Same apex-IP-vs-server-IP check as {@see flaggedDomains()}, but for a
+     * single domain before any HostingAccount exists yet — used to skip
+     * provisioning a brand new cPanel account for a domain whose DNS
+     * already lives on Linode (shared infra or a dedicated VPS), rather
+     * than detecting it only after the fact. Confirmed live this matters
+     * for leruma.co.tz / mainstore.co.tz, whose "Web Plus Hosting"
+     * subscription would otherwise provision a cPanel account nobody uses.
+     *
+     * @return array<string>|null  the zone's apex IPs (Linode instance
+     *   labels where resolvable) if DNS points away from $server, else null
+     */
+    public function domainPointsAwayFromServer(string $domain, \App\Models\Server $server): ?array
+    {
+        $label = strtolower($domain);
+
+        $nsset = Domain::where('name', $domain)->value('nsset_handle');
+        if (str_starts_with((string) $nsset, 'NS-MOINFO')) {
+            return null;
+        }
+
+        $apexIps = LinodeResource::where('type', 'domain')->where('label', $label)->value('meta');
+        $apexIps = ($apexIps ?? [])['dns']['apex_ips'] ?? [];
+        if (empty($apexIps)) {
+            return null;
+        }
+
+        $resolved = $server->hostname ? gethostbyname($server->hostname) : false;
+        $serverIp = ($resolved && $resolved !== $server->hostname) ? $resolved : null;
+        if (!$serverIp || in_array($serverIp, $apexIps, true)) {
+            return null;
+        }
+
+        $labelByIp = LinodeResource::where('type', 'instance')->get(['label', 'ipv4'])
+            ->flatMap(fn ($r) => collect($r->ipv4 ?? [])->mapWithKeys(fn ($ip) => [$ip => $r->label]));
+
+        return collect($apexIps)->map(fn ($ip) => $labelByIp->get($ip, $ip))->values()->all();
+    }
 }
