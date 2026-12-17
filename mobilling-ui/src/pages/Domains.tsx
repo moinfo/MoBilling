@@ -97,6 +97,7 @@ export default function Domains() {
   const [oursFilter, setOursFilter] = useState<'' | '1' | '0'>('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState('20');
   const [wizardOpen, setWizardOpen] = useState(false);
   const [wizardName, setWizardName] = useState('');
   const [nameComOpen, setNameComOpen] = useState(false);
@@ -116,7 +117,7 @@ export default function Domains() {
   const [registryGapOpen, setRegistryGapOpen] = useState(false);
   const [wizardExisting, setWizardExisting] = useState<{ expiresAt?: string | null } | undefined>(undefined);
 
-  const params: Record<string, string> = { page: String(page) };
+  const params: Record<string, string> = { page: String(page), per_page: perPage };
   if (statusFilter) params.status = statusFilter;
   if (expiringOnly) params.expiring = '1';
   if (oursFilter) params.ours = oursFilter;
@@ -231,6 +232,7 @@ export default function Domains() {
   };
   const domains: DomainRecord[] = data?.data?.data?.data ?? [];
   const lastPage: number = data?.data?.data?.last_page ?? 1;
+  const totalDomains: number = data?.data?.data?.total ?? 0;
 
   const revealAuthInfo = async (d: DomainRecord) => {
     try {
@@ -679,9 +681,16 @@ export default function Domains() {
         </Paper>
       )}
 
-      {lastPage > 1 && (
-        <Group justify="center"><Pagination value={page} onChange={setPage} total={lastPage} size="sm" /></Group>
-      )}
+      <Group justify="space-between" align="center">
+        <Group gap={6}>
+          <Text size="xs" c="dimmed">Rows per page</Text>
+          <Select size="xs" w={80} value={perPage} allowDeselect={false}
+            onChange={(v) => { setPerPage(v ?? '20'); setPage(1); }}
+            data={['20', '50', '100']} />
+          <Text size="xs" c="dimmed">of {totalDomains}</Text>
+        </Group>
+        {lastPage > 1 && <Pagination value={page} onChange={setPage} total={lastPage} size="sm" />}
+      </Group>
 
       <OrderWizard
         opened={wizardOpen} prefillName={wizardName} prefillExisting={wizardExisting}
