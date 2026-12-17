@@ -16,6 +16,7 @@ use App\Models\HostingAccount;
 use App\Models\ProductService;
 use App\Models\Server;
 use App\Services\Hosting\LinodeDnsMatcher;
+use App\Services\Hosting\WhmAccountExistenceChecker;
 use App\Services\TenantWalletGateService;
 use App\Services\WhmService;
 use Illuminate\Http\Request;
@@ -1066,10 +1067,12 @@ class HostingAccountController extends Controller
             ->keyBy('client_subscription_id');
 
         $linodePointsTo = (new LinodeDnsMatcher())->flaggedDomains($paginated->getCollection());
+        $existsOnServer = (new WhmAccountExistenceChecker())->check($paginated->getCollection());
 
-        $paginated->getCollection()->transform(function ($account) use ($domainExpiry, $latestLogBySub, $linodePointsTo) {
+        $paginated->getCollection()->transform(function ($account) use ($domainExpiry, $latestLogBySub, $linodePointsTo, $existsOnServer) {
             $account->domain_expires_at = $domainExpiry->get($account->domain)?->toDateString();
             $account->linode_points_to = $linodePointsTo->get($account->id) ?? [];
+            $account->exists_on_server = $existsOnServer->get($account->id);
             $log = $account->subscription ? $latestLogBySub->get($account->subscription->id) : null;
             $account->latest_invoice = $log?->document ? [
                 'id'              => $log->document->id,

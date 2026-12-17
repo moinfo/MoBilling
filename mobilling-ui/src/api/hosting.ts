@@ -39,6 +39,8 @@ export interface HostingAccount {
   created_at: string;
   /** Linode instance label(s) this domain's DNS currently resolves to, if any — a non-empty list means the site has likely moved off this cPanel account. */
   linode_points_to: string[];
+  /** true = confirmed still on the real WHM server, false = confirmed deleted there directly, null = couldn't be verified right now. */
+  exists_on_server: boolean | null;
 }
 
 export interface ProvisioningLog {

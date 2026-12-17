@@ -374,6 +374,11 @@ export default function HostingAccounts() {
                       <Badge size="sm" color={HOSTING_STATUS_COLORS[a.status]} variant="light">
                         {a.status}
                       </Badge>
+                      {a.exists_on_server === false && (
+                        <Tooltip label="MoBilling still has this as an active record, but the account no longer exists on the real cPanel server — likely deleted directly in WHM">
+                          <Badge size="xs" variant="light" color="red" ml={4}>Removed on server</Badge>
+                        </Tooltip>
+                      )}
                     </Table.Td>
                     <Table.Td>
                       <Group gap={4} justify="flex-end" wrap="nowrap">

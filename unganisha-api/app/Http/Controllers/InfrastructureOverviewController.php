@@ -6,6 +6,7 @@ use App\Models\Domain;
 use App\Models\HostingAccount;
 use App\Models\LinodeResource;
 use App\Services\Hosting\LinodeDnsMatcher;
+use App\Services\Hosting\WhmAccountExistenceChecker;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 
@@ -29,6 +30,9 @@ class InfrastructureOverviewController extends Controller
         // own cPanel server — the site actually moved to Linode even though
         // its hosting record here still says cPanel (e.g. leruma.co.tz).
         $linodePointsTo = (new LinodeDnsMatcher())->flaggedDomains($cpanelAccounts);
+        // Account deleted directly on WHM with nothing telling MoBilling —
+        // the row just sits here looking normal forever otherwise.
+        $existsOnServer = (new WhmAccountExistenceChecker())->check($cpanelAccounts);
         // Active/expired Domain rows matching any of this page's cPanel
         // account domains — same name-match convention used throughout
         // the hosting integration (no FK between the two tables).
@@ -40,7 +44,7 @@ class InfrastructureOverviewController extends Controller
             ->flip();
 
         $cpanelRows = $cpanelAccounts
-            ->map(function ($a) use ($trackedCpanelDomains, $linodePointsTo) {
+            ->map(function ($a) use ($trackedCpanelDomains, $linodePointsTo, $existsOnServer) {
                 $pointsTo = $linodePointsTo->get($a->id);
                 return [
                     'id'             => $a->id,
@@ -51,6 +55,7 @@ class InfrastructureOverviewController extends Controller
                     'platform'       => $pointsTo ? 'Linode' : 'cPanel',
                     'server'         => $pointsTo ? 'Linode' : ($a->server?->name ?? 'cPanel'),
                     'points_to'      => $pointsTo,
+                    'exists_on_server' => $existsOnServer->get($a->id),
                     'label'          => $a->domain,
                     'client'         => $a->subscription?->client?->name,
                     'client_id'      => $a->subscription?->client?->id,
@@ -70,6 +75,7 @@ class InfrastructureOverviewController extends Controller
                 'platform'       => 'Linode',
                 'server'         => 'Linode',
                 'points_to'      => null,
+                'exists_on_server' => null,
                 'label'          => $r->label,
                 'client'         => $r->client?->name,
                 'client_id'      => $r->client_id,

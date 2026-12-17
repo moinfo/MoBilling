@@ -148,7 +148,14 @@ export default function InfrastructureOverview() {
                     <Table.Td><Text size="sm" fw={500}>{r.label}</Text></Table.Td>
                     <Table.Td><Text size="sm">{r.client ?? '—'}</Text></Table.Td>
                     <Table.Td><Text size="xs" c="dimmed">{r.plan ?? '—'}</Text></Table.Td>
-                    <Table.Td><Badge size="sm" variant="light">{r.status}</Badge></Table.Td>
+                    <Table.Td>
+                      <Badge size="sm" variant="light">{r.status}</Badge>
+                      {r.exists_on_server === false && (
+                        <Tooltip label="MoBilling still has this as an active record, but the account no longer exists on the real cPanel server — likely deleted directly in WHM">
+                          <Badge size="xs" variant="light" color="red" ml={4}>Removed on server</Badge>
+                        </Tooltip>
+                      )}
+                    </Table.Td>
                     <Table.Td>
                       {!r.client && !r.expires_at ? (
                         <Badge size="xs" variant="light" color="gray">Internal</Badge>

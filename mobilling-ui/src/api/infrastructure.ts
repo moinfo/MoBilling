@@ -5,6 +5,7 @@ export interface InfrastructureRow {
   platform: 'cPanel' | 'Linode';
   server: string;
   points_to: string[] | null;
+  exists_on_server: boolean | null;
   label: string;
   client: string | null;
   client_id: string | null;
