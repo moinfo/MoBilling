@@ -173,15 +173,20 @@ class DomainController extends Controller
                 ->whereRaw('DATE(client_subscriptions.expire_date) != DATE(domains.expires_at)'));
         }
 
-        // Soonest-expiring (or already past due) first for an expiry-focused
-        // view — "Active" status or the "Expiring ≤ 45 Days" stat card —
-        // since that's the operationally useful order when the point of
-        // looking is to catch renewals needing attention. Any other view
-        // (e.g. Pending, where expires_at is meaningless) keeps newest-first.
-        if ($request->boolean('expiring') || $request->status === 'active') {
-            $query->orderByRaw('expires_at IS NULL, expires_at ASC');
-        } else {
+        // Soonest-expiring (or already past due) first — already-expired ones
+        // first, then soon-expiring, then everything with plenty of time left
+        // last — since that's the operationally useful order when the point
+        // of looking is to catch renewals needing attention. This is now the
+        // default for every view except Pending/Failed/Cancelled, where
+        // expires_at is largely meaningless (newest-first there instead).
+        if (in_array($request->status, ['pending', 'failed', 'cancelled'], true)) {
             $query->orderByDesc('created_at');
+        } else {
+            // On an unfiltered/mixed-status view, a year-old cancelled domain's
+            // stale expires_at would otherwise float straight to the top —
+            // push cancelled/failed below every live (active/expired/pending)
+            // domain first, THEN soonest-expiring within that.
+            $query->orderByRaw("status IN ('cancelled','failed'), expires_at IS NULL, expires_at ASC");
         }
 
         $page = $query->paginate(min((int) $request->get('per_page', 20), 100));
