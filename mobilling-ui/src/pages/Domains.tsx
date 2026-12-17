@@ -18,6 +18,7 @@ import {
   checkDomain, suggestDomains, getDomains, getDomainStats, getRegistrarCredit, getDomainLogs, orderDomain, renewDomain, retryDomain,
   confirmManualRegistration, confirmManualRenewal,
   getDomainAuthInfo, setDomainAutoRenew, describeDomainAction, addExistingDomain, assignHostingToDomain, syncHostingDateToDomain, deleteExpiredDomain,
+  cancelDomainHostingOnly,
   toggleDomainVerified, bundleHostingIntoInvoice,
   createCreditTransfer, completeCreditTransfer, cancelCreditTransfer, RegistrarCredit, TransferEmail,
   DomainRecord, DomainCheckResult, DomainLogRow, DOMAIN_STATUS_COLORS,
@@ -101,6 +102,7 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
   const [registryCheckFor, setRegistryCheckFor] = useState<DomainRecord | null>(null);
   const [bundlingInvoiceId, setBundlingInvoiceId] = useState<string | null>(null);
   const [viewInvoiceId, setViewInvoiceId] = useState<string | null>(null);
+  const [cancellingHostingId, setCancellingHostingId] = useState<string | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState(archiveMode ? 'cancelled' : '');
   const [expiringOnly, setExpiringOnly] = useState(false);
@@ -258,6 +260,33 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
     } finally {
       setBundlingInvoiceId(null);
     }
+  };
+
+  const cancelHostingOnly = (d: DomainRecord) => {
+    modals.openConfirmModal({
+      title: 'Cancel hosting only',
+      children: (
+        <Text size="sm">
+          Cancel <b>{d.hosting_plan?.name}</b> tracked for <b>{d.name}</b> — the domain itself and its
+          own registration are left completely untouched. This only touches our own bookkeeping — the
+          real hosting server is never changed.
+        </Text>
+      ),
+      labels: { confirm: 'Cancel Hosting Only', cancel: 'Back' },
+      confirmProps: { color: 'red' },
+      onConfirm: async () => {
+        setCancellingHostingId(d.id);
+        try {
+          const res = await cancelDomainHostingOnly(d.id);
+          qc.invalidateQueries({ queryKey: ['domains'] });
+          notifications.show({ message: res.data.message, color: 'green' });
+        } catch (e: any) {
+          notifications.show({ message: e?.response?.data?.message ?? 'Could not cancel the hosting plan.', color: 'red' });
+        } finally {
+          setCancellingHostingId(null);
+        }
+      },
+    });
   };
 
   const deleteExpired = (d: DomainRecord) => {
@@ -603,11 +632,20 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
                       <Table.Td>
                         {d.hosting_plan ? (
                           <Stack gap={2}>
-                            <Tooltip label={`${d.hosting_plan.category} — ${d.hosting_plan.status}`}>
-                              <Badge size="sm" variant="light" color={d.hosting_plan.status === 'suspended' ? 'orange' : 'teal'}>
-                                {d.hosting_plan.name}
-                              </Badge>
-                            </Tooltip>
+                            <Group gap={4} wrap="nowrap">
+                              <Tooltip label={`${d.hosting_plan.category} — ${d.hosting_plan.status}`}>
+                                <Badge size="sm" variant="light" color={d.hosting_plan.status === 'suspended' ? 'orange' : 'teal'}>
+                                  {d.hosting_plan.name}
+                                </Badge>
+                              </Tooltip>
+                              {can('domains.delete') && (
+                                <Tooltip label="Cancel this hosting/email plan only — the domain itself is unaffected">
+                                  <ActionIcon size="xs" variant="subtle" color="red" loading={cancellingHostingId === d.id} onClick={() => cancelHostingOnly(d)}>
+                                    <IconX size={12} />
+                                  </ActionIcon>
+                                </Tooltip>
+                              )}
+                            </Group>
                             {d.hosting_plan.expire_date && (
                               <Text size="xs" c={hostingDateMismatch ? 'red' : 'dimmed'} fw={hostingDateMismatch ? 600 : undefined}>
                                 {dayjs(d.hosting_plan.expire_date).format('D MMM YYYY')}

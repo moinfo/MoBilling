@@ -941,6 +941,35 @@ class DomainController extends Controller
     }
 
     /**
+     * Cancels ONLY this domain's tracked hosting/email plan(s) — the domain
+     * itself, and its own registration subscription, are left completely
+     * untouched. For a client who's given up on hosting with us (e.g. moved
+     * to a VPS, or just doesn't need it anymore) but is keeping the domain.
+     * Same bookkeeping-only guarantee as destroy(): never touches the real
+     * server, just closes out the stale billing record.
+     */
+    public function cancelHosting(Domain $domain)
+    {
+        $hostingSubs = \App\Models\ClientSubscription::query()
+            ->where('client_id', $domain->client_id)
+            ->whereRaw('LOWER(label) = ?', [strtolower($domain->name)])
+            ->whereHas('productService', fn ($q) => $q->whereIn('category', ['Web Hosting', 'Business E-mail']))
+            ->get();
+
+        if ($hostingSubs->isEmpty()) {
+            return response()->json(['message' => "{$domain->name} has no tracked hosting/email plan to cancel."], 422);
+        }
+
+        foreach ($hostingSubs as $sub) {
+            $sub->delete();
+        }
+
+        return response()->json([
+            'message' => "{$hostingSubs->count()} tracked hosting/email plan(s) cancelled for {$domain->name} — the domain itself is unaffected.",
+        ]);
+    }
+
+    /**
      * Marks a domain (and, by convention, its hosting/billing picture
      * alongside it) as manually reviewed and confirmed correct — purely a
      * staff bookkeeping flag, no registry/server call. Toggling again

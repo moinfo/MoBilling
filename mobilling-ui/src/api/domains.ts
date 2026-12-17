@@ -265,6 +265,10 @@ export const syncHostingDateToDomain = (domainId: string) =>
 export const deleteExpiredDomain = (domainId: string) =>
   api.delete<{ message: string }>(`/domains/${domainId}`);
 
+/** Admin-only: cancel ONLY this domain's tracked hosting/email plan(s) — the domain itself is left untouched. */
+export const cancelDomainHostingOnly = (domainId: string) =>
+  api.post<{ message: string }>(`/domains/${domainId}/cancel-hosting`);
+
 /** Toggles manual "reviewed, confirmed correct" status for this domain + its hosting. */
 export const toggleDomainVerified = (domainId: string) =>
   api.post<{ data: DomainRecord; message: string }>(`/domains/${domainId}/toggle-verified`);
