@@ -1264,7 +1264,7 @@ function OrderWizard({ opened, onClose, prefillName = '', prefillExisting }: {
 
   const { data: hostingProductsData } = useQuery({
     queryKey: ['hosting-products-for-existing-domain'],
-    queryFn: () => getProductServices({ type: 'service', active_only: true, per_page: 200 }),
+    queryFn: () => getProductServices({ active_only: true, per_page: 200 }),
     enabled: opened && action === 'existing' && withHosting,
   });
   const hostingProductOptions = ((hostingProductsData as any)?.data?.data ?? [])
@@ -1525,7 +1525,7 @@ function AssignHostingModal({ domain, onClose }: { domain: DomainRecord | null; 
 
   const { data: productsData } = useQuery({
     queryKey: ['hosting-products-for-assign'],
-    queryFn: () => getProductServices({ type: 'service', active_only: true, per_page: 200 }),
+    queryFn: () => getProductServices({ active_only: true, per_page: 200 }),
     enabled: !!domain,
   });
   const productOptions = ((productsData as any)?.data?.data ?? [])
