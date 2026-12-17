@@ -1120,6 +1120,37 @@ class DomainController extends Controller
     }
 
     /**
+     * For a domain's EXISTING open renewal invoice that predates the
+     * hosting-bundling feature (or was otherwise created without it) — adds
+     * the domain's tracked hosting plan as a line item on that same
+     * invoice, rather than needing a whole second one. Confirmed live for
+     * kakariteenterprises.co.tz's INV-2026-0351, created 2026-11-18, a
+     * month before bundleHostingIntoDomainInvoice() existed.
+     */
+    public function bundleHostingIntoInvoice(
+        Domain $domain,
+        \App\Services\Hosting\RenewalBundleService $bundler,
+        \App\Services\RecurringInvoiceService $recurring,
+    ) {
+        $documentId = $domain->meta['renewal_document_id'] ?? null;
+        $document = $documentId ? \App\Models\Document::withoutGlobalScopes()->find($documentId) : null;
+        if (!$document || !in_array($document->status, ['sent', 'overdue', 'partial'], true)) {
+            return response()->json(['message' => 'This domain has no open (unpaid) invoice to add hosting to.'], 422);
+        }
+
+        if (!$bundler->bundleHostingIntoDomainInvoice($domain, $document, $recurring)) {
+            return response()->json(['message' => "Nothing to add — {$domain->name}'s hosting is either already on an invoice, not due yet, or not tracked here."], 422);
+        }
+
+        $document->refresh();
+
+        return response()->json([
+            'document' => ['id' => $document->id, 'document_number' => $document->document_number, 'total' => $document->total],
+            'message'  => "Hosting added to {$document->document_number} — new total " . number_format((float) $document->total) . '.',
+        ]);
+    }
+
+    /**
      * Re-attempt a failed register/transfer/renew — no new invoice, since the
      * client already paid for the original order. BaseDomainJob::guard()
      * only flips status to 'failed' on exception, before clearPending() runs,

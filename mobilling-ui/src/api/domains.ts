@@ -269,6 +269,10 @@ export const deleteExpiredDomain = (domainId: string) =>
 export const toggleDomainVerified = (domainId: string) =>
   api.post<{ data: DomainRecord; message: string }>(`/domains/${domainId}/toggle-verified`);
 
+/** Adds this domain's tracked hosting plan as a line item on its existing open invoice, if not already on it. */
+export const bundleHostingIntoInvoice = (domainId: string) =>
+  api.post<{ message: string }>(`/domains/${domainId}/bundle-hosting-into-invoice`);
+
 export interface RegistryGapRow {
   name: string;
   status: string;

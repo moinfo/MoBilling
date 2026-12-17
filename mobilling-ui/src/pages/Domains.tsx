@@ -18,7 +18,7 @@ import {
   checkDomain, suggestDomains, getDomains, getDomainStats, getRegistrarCredit, getDomainLogs, orderDomain, renewDomain, retryDomain,
   confirmManualRegistration, confirmManualRenewal,
   getDomainAuthInfo, setDomainAutoRenew, describeDomainAction, addExistingDomain, assignHostingToDomain, syncHostingDateToDomain, deleteExpiredDomain,
-  toggleDomainVerified,
+  toggleDomainVerified, bundleHostingIntoInvoice,
   createCreditTransfer, completeCreditTransfer, cancelCreditTransfer, RegistrarCredit, TransferEmail,
   DomainRecord, DomainCheckResult, DomainLogRow, DOMAIN_STATUS_COLORS,
   whoisDomain, WhoisResult, lookupRegistrarOne, RegistrarView,
@@ -97,6 +97,7 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const [registryCheckFor, setRegistryCheckFor] = useState<DomainRecord | null>(null);
+  const [bundlingInvoiceId, setBundlingInvoiceId] = useState<string | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState(archiveMode ? 'cancelled' : '');
   const [expiringOnly, setExpiringOnly] = useState(false);
@@ -233,6 +234,19 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
       notifications.show({ message: e?.response?.data?.message ?? 'Could not update verified status.', color: 'red' });
     } finally {
       setVerifyingId(null);
+    }
+  };
+
+  const bundleHostingIntoInvoiceAction = async (d: DomainRecord) => {
+    setBundlingInvoiceId(d.id);
+    try {
+      const res = await bundleHostingIntoInvoice(d.id);
+      qc.invalidateQueries({ queryKey: ['domains'] });
+      notifications.show({ message: res.data.message, color: 'teal' });
+    } catch (e: any) {
+      notifications.show({ message: e?.response?.data?.message ?? 'Could not add hosting to the invoice.', color: 'red' });
+    } finally {
+      setBundlingInvoiceId(null);
     }
   };
 
@@ -627,15 +641,24 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
                           : <IconX size={15} color="var(--mantine-color-gray-5)" />}
                       </Table.Td>
                       <Table.Td>
-                        {d.latest_invoice ? (
-                          <Tooltip label={`${formatCurrency(d.latest_invoice.total)}${d.latest_invoice.due_date ? ` — due ${d.latest_invoice.due_date}` : ''}`}>
-                            <Badge size="sm" variant="light" color={INVOICE_STATUS_COLOR[d.latest_invoice.status] ?? 'gray'}>
-                              {d.latest_invoice.number} · {d.latest_invoice.status}
-                            </Badge>
-                          </Tooltip>
-                        ) : (
-                          <Text size="sm" c="dimmed">No invoice</Text>
-                        )}
+                        <Group gap={4} wrap="nowrap">
+                          {d.latest_invoice ? (
+                            <Tooltip label={`${formatCurrency(d.latest_invoice.total)}${d.latest_invoice.due_date ? ` — due ${d.latest_invoice.due_date}` : ''}`}>
+                              <Badge size="sm" variant="light" color={INVOICE_STATUS_COLOR[d.latest_invoice.status] ?? 'gray'}>
+                                {d.latest_invoice.number} · {d.latest_invoice.status}
+                              </Badge>
+                            </Tooltip>
+                          ) : (
+                            <Text size="sm" c="dimmed">No invoice</Text>
+                          )}
+                          {can('domains.renew') && d.hosting_plan && d.latest_invoice && ['sent', 'overdue', 'partial'].includes(d.latest_invoice.status) && (
+                            <Tooltip label={`Add ${d.hosting_plan.name} to this invoice too, if it isn't already on it`}>
+                              <ActionIcon size="xs" variant="light" color="orange" loading={bundlingInvoiceId === d.id} onClick={() => bundleHostingIntoInvoiceAction(d)}>
+                                <IconServer size={12} />
+                              </ActionIcon>
+                            </Tooltip>
+                          )}
+                        </Group>
                       </Table.Td>
                       <Table.Td>
                         {d.meta?.wallet_hold ? (

@@ -883,6 +883,7 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'tenant'])->group(function ()
         Route::post('/orders', [\App\Http\Controllers\Portal\PortalOrderController::class, 'store']);
     });
     Route::middleware('permission:domains.renew')->post('/domains/{domain}/renew', [\App\Http\Controllers\DomainController::class, 'renew']);
+    Route::middleware('permission:domains.renew')->post('/domains/{domain}/bundle-hosting-into-invoice', [\App\Http\Controllers\DomainController::class, 'bundleHostingIntoInvoice']);
     Route::middleware('permission:domains.create')->post('/domains/{domain}/retry', [\App\Http\Controllers\DomainController::class, 'retry']);
     Route::middleware('permission:domains.create')->post('/domains/{domain}/confirm-manual', [\App\Http\Controllers\DomainController::class, 'confirmManual']);
     Route::middleware('permission:domains.renew')->post('/domains/{domain}/confirm-manual-renewal', [\App\Http\Controllers\DomainController::class, 'confirmManualRenewal']);
