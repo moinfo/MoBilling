@@ -287,6 +287,10 @@ export const toggleDomainVerified = (domainId: string) =>
 export const bundleHostingIntoInvoice = (domainId: string) =>
   api.post<{ message: string }>(`/domains/${domainId}/bundle-hosting-into-invoice`);
 
+/** Merges every other open invoice touching this domain (e.g. hosting's own separate invoice) into the domain's own renewal invoice. */
+export const mergeDomainInvoices = (domainId: string) =>
+  api.post<{ message: string }>(`/domains/${domainId}/merge-invoices`);
+
 export interface RegistryGapRow {
   name: string;
   status: string;

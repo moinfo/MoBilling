@@ -1226,6 +1226,77 @@ class DomainController extends Controller
     }
 
     /**
+     * Merges every other OPEN invoice touching this domain (its hosting/
+     * email plan's own separately-billed invoice, e.g. cahctz.com's
+     * INV-2026-0356 for the domain + INV-2026-0363 for hosting) into the
+     * domain's own renewal invoice — moves the line items over, adds the
+     * totals, repoints the subscription's RecurringInvoiceLog, and cancels
+     * the now-empty secondary invoice. Refuses if any invoice involved
+     * already has a payment recorded — too risky to reconcile automatically.
+     */
+    public function mergeInvoices(Domain $domain)
+    {
+        $primaryId = $domain->meta['renewal_document_id'] ?? null;
+        $primary = $primaryId ? Document::withoutGlobalScopes()->find($primaryId) : null;
+        if (!$primary || !in_array($primary->status, ['sent', 'overdue', 'partial'], true)) {
+            return response()->json(['message' => "{$domain->name} has no open invoice to merge into."], 422);
+        }
+
+        $subIds = \App\Models\ClientSubscription::query()
+            ->where('client_id', $domain->client_id)
+            ->whereRaw('LOWER(label) = ?', [strtolower($domain->name)])
+            ->whereNotIn('status', ['cancelled'])
+            ->whereHas('productService', fn ($q) => $q->whereIn('category', ['Web Hosting', 'Business E-mail']))
+            ->pluck('id');
+
+        $logs = $subIds->isEmpty() ? collect() : \App\Models\RecurringInvoiceLog::withoutGlobalScopes()
+            ->whereIn('client_subscription_id', $subIds)
+            ->whereHas('document', fn ($q) => $q->whereIn('status', ['sent', 'overdue', 'partial']))
+            ->with('document')
+            ->get();
+
+        $merged = 0;
+        foreach ($logs as $log) {
+            $secondary = $log->document;
+            if (!$secondary || $secondary->id === $primary->id) {
+                continue;
+            }
+            if ((float) $secondary->paid_amount !== 0.0 || (float) $primary->paid_amount !== 0.0) {
+                return response()->json([
+                    'message' => "Cannot merge — {$secondary->document_number} or {$primary->document_number} already has a payment recorded.",
+                ], 422);
+            }
+
+            DB::transaction(function () use ($primary, $secondary, $log) {
+                $secondary->items()->update(['document_id' => $primary->id]);
+                $primary->update([
+                    'subtotal'        => round((float) $primary->subtotal + (float) $secondary->subtotal, 2),
+                    'discount_amount' => round((float) $primary->discount_amount + (float) $secondary->discount_amount, 2),
+                    'tax_amount'      => round((float) $primary->tax_amount + (float) $secondary->tax_amount, 2),
+                    'total'           => round((float) $primary->total + (float) $secondary->total, 2),
+                ]);
+                $log->update(['document_id' => $primary->id]);
+                $secondary->update([
+                    'status' => 'cancelled',
+                    'notes'  => trim(($secondary->notes ?? '') . "\nMerged into {$primary->document_number}."),
+                ]);
+            });
+            $merged++;
+        }
+
+        if ($merged === 0) {
+            return response()->json(['message' => "No other open invoice found for {$domain->name} to merge."], 422);
+        }
+
+        $primary->refresh();
+
+        return response()->json([
+            'document' => ['id' => $primary->id, 'document_number' => $primary->document_number, 'total' => $primary->total],
+            'message'  => "Merged {$merged} invoice(s) into {$primary->document_number} — new total " . number_format((float) $primary->total) . '.',
+        ]);
+    }
+
+    /**
      * Re-attempt a failed register/transfer/renew — no new invoice, since the
      * client already paid for the original order. BaseDomainJob::guard()
      * only flips status to 'failed' on exception, before clearPending() runs,

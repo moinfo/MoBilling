@@ -19,7 +19,7 @@ import {
   confirmManualRegistration, confirmManualRenewal,
   getDomainAuthInfo, setDomainAutoRenew, describeDomainAction, addExistingDomain, assignHostingToDomain, syncHostingDateToDomain, deleteExpiredDomain,
   cancelDomainHostingOnly,
-  toggleDomainVerified, bundleHostingIntoInvoice,
+  toggleDomainVerified, bundleHostingIntoInvoice, mergeDomainInvoices,
   createCreditTransfer, completeCreditTransfer, cancelCreditTransfer, RegistrarCredit, TransferEmail,
   DomainRecord, DomainCheckResult, DomainLogRow, DOMAIN_STATUS_COLORS,
   whoisDomain, WhoisResult, lookupRegistrarOne, RegistrarView,
@@ -101,6 +101,7 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const [registryCheckFor, setRegistryCheckFor] = useState<DomainRecord | null>(null);
   const [bundlingInvoiceId, setBundlingInvoiceId] = useState<string | null>(null);
+  const [mergingInvoicesId, setMergingInvoicesId] = useState<string | null>(null);
   const [viewInvoiceId, setViewInvoiceId] = useState<string | null>(null);
   const [cancellingHostingId, setCancellingHostingId] = useState<string | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
@@ -260,6 +261,33 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
     } finally {
       setBundlingInvoiceId(null);
     }
+  };
+
+  const mergeInvoicesAction = (d: DomainRecord) => {
+    modals.openConfirmModal({
+      title: 'Merge invoices',
+      children: (
+        <Text size="sm">
+          Merge {d.invoices.length} invoices for <b>{d.name}</b> into one — every line item moves onto
+          the domain's own invoice ({d.latest_invoice?.number}), and the other invoice(s) are
+          cancelled. Only works if none of them have a payment recorded yet.
+        </Text>
+      ),
+      labels: { confirm: 'Merge', cancel: 'Back' },
+      confirmProps: { color: 'grape' },
+      onConfirm: async () => {
+        setMergingInvoicesId(d.id);
+        try {
+          const res = await mergeDomainInvoices(d.id);
+          qc.invalidateQueries({ queryKey: ['domains'] });
+          notifications.show({ message: res.data.message, color: 'teal' });
+        } catch (e: any) {
+          notifications.show({ message: e?.response?.data?.message ?? 'Could not merge the invoices.', color: 'red' });
+        } finally {
+          setMergingInvoicesId(null);
+        }
+      },
+    });
   };
 
   const cancelHostingOnly = (d: DomainRecord) => {
@@ -728,6 +756,13 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
                             <Tooltip label={`Add ${d.hosting_plan.name} to this invoice too, if it isn't already on it`}>
                               <ActionIcon size="xs" variant="light" color="orange" loading={bundlingInvoiceId === d.id} onClick={() => bundleHostingIntoInvoiceAction(d)}>
                                 <IconServer size={12} />
+                              </ActionIcon>
+                            </Tooltip>
+                          )}
+                          {can('domains.renew') && d.invoices.length > 1 && (
+                            <Tooltip label="Merge these invoices into one — moves every line item onto the domain's own invoice and cancels the rest (only when none have a payment recorded yet)">
+                              <ActionIcon size="xs" variant="light" color="grape" loading={mergingInvoicesId === d.id} onClick={() => mergeInvoicesAction(d)}>
+                                <IconArrowsLeftRight size={12} />
                               </ActionIcon>
                             </Tooltip>
                           )}
