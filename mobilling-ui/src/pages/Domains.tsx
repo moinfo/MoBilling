@@ -7,15 +7,16 @@ import {
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { notifications } from '@mantine/notifications';
+import { modals } from '@mantine/modals';
 import {
   IconSearch, IconWorldWww, IconPlus, IconHistory, IconRefresh, IconKey,
   IconCheck, IconX, IconCopy, IconWorld, IconWallet, IconArrowsLeftRight, IconClockExclamation, IconAlertTriangle,
-  IconHourglass, IconRepeat, IconShieldCheck, IconShieldOff, IconRotateClockwise, IconWorldCheck, IconServer,
+  IconHourglass, IconRepeat, IconShieldCheck, IconShieldOff, IconRotateClockwise, IconWorldCheck, IconServer, IconTrash,
 } from '@tabler/icons-react';
 import {
   checkDomain, suggestDomains, getDomains, getDomainStats, getRegistrarCredit, getDomainLogs, orderDomain, renewDomain, retryDomain,
   confirmManualRegistration, confirmManualRenewal,
-  getDomainAuthInfo, setDomainAutoRenew, describeDomainAction, addExistingDomain, assignHostingToDomain, syncHostingDateToDomain,
+  getDomainAuthInfo, setDomainAutoRenew, describeDomainAction, addExistingDomain, assignHostingToDomain, syncHostingDateToDomain, deleteExpiredDomain,
   createCreditTransfer, completeCreditTransfer, cancelCreditTransfer, RegistrarCredit, TransferEmail,
   DomainRecord, DomainCheckResult, DomainLogRow, DOMAIN_STATUS_COLORS,
   whoisDomain, WhoisResult, lookupRegistrarOne, RegistrarView,
@@ -91,6 +92,7 @@ export default function Domains() {
   const navigate = useNavigate();
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [syncingHostingId, setSyncingHostingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState('');
   const [expiringOnly, setExpiringOnly] = useState(false);
@@ -215,6 +217,33 @@ export default function Domains() {
     } finally {
       setSyncingHostingId(null);
     }
+  };
+
+  const deleteExpired = (d: DomainRecord) => {
+    modals.openConfirmModal({
+      title: 'Remove expired domain',
+      children: (
+        <Text size="sm">
+          Remove <b>{d.name}</b> from our records{d.hosting_plan ? ` — its tracked hosting plan (${d.hosting_plan.name}) will be removed too` : ''}?
+          This only touches our own bookkeeping — the registry/real hosting server are never changed.
+        </Text>
+      ),
+      labels: { confirm: 'Remove', cancel: 'Cancel' },
+      confirmProps: { color: 'red' },
+      onConfirm: async () => {
+        setDeletingId(d.id);
+        try {
+          const res = await deleteExpiredDomain(d.id);
+          qc.invalidateQueries({ queryKey: ['domains'] });
+          qc.invalidateQueries({ queryKey: ['domain-stats'] });
+          notifications.show({ message: res.data.message, color: 'green' });
+        } catch (e: any) {
+          notifications.show({ message: e?.response?.data?.message ?? 'Could not remove the domain.', color: 'red' });
+        } finally {
+          setDeletingId(null);
+        }
+      },
+    });
   };
 
   const retryDomainAction = async (d: DomainRecord) => {
@@ -618,6 +647,13 @@ export default function Domains() {
                             <Tooltip label="Assign an existing hosting/email plan to this domain">
                               <ActionIcon variant="light" color="cyan" onClick={() => setAssignHostingFor(d)}>
                                 <IconServer size={15} />
+                              </ActionIcon>
+                            </Tooltip>
+                          )}
+                          {can('domains.delete') && d.status === 'expired' && (
+                            <Tooltip label="Remove this expired domain (admin only)">
+                              <ActionIcon variant="light" color="red" loading={deletingId === d.id} onClick={() => deleteExpired(d)}>
+                                <IconTrash size={15} />
                               </ActionIcon>
                             </Tooltip>
                           )}

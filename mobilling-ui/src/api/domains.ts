@@ -258,6 +258,10 @@ export const assignHostingToDomain = (domainId: string, data: { product_id: stri
 export const syncHostingDateToDomain = (domainId: string) =>
   api.post<{ data: unknown; message: string }>(`/domains/${domainId}/sync-hosting-date`);
 
+/** Admin-only: remove an expired domain (and any tracked hosting/email plan) from our own records. */
+export const deleteExpiredDomain = (domainId: string) =>
+  api.delete<{ message: string }>(`/domains/${domainId}`);
+
 export interface RegistryGapRow {
   name: string;
   status: string;

@@ -889,6 +889,52 @@ class DomainController extends Controller
     }
 
     /**
+     * Remove an EXPIRED domain from our own records — admin-only
+     * (domains.delete), and only for status='expired', not any domain, so
+     * this can't be used to wipe an active/pending one by mistake. Never
+     * touches the registry (it already lapsed there on its own) or any
+     * real hosting server — only MoBilling's own bookkeeping:
+     *   - the Domain row itself is marked 'cancelled' (not hard-deleted —
+     *     this table has no soft-delete column, and other rows reference
+     *     it by name in free text/logs, so a real SQL delete would lose
+     *     history for no real benefit over the status that already keeps
+     *     it out of every active/expired view);
+     *   - any tracked hosting/email plan for the same client+domain is
+     *     soft-deleted (ClientSubscription does support that).
+     */
+    public function destroy(Domain $domain)
+    {
+        if ($domain->status !== 'expired') {
+            return response()->json(['message' => 'Only an expired domain can be removed this way.'], 422);
+        }
+
+        $hostingRemoved = 0;
+        DB::transaction(function () use ($domain, &$hostingRemoved) {
+            $hostingSubs = \App\Models\ClientSubscription::query()
+                ->where('client_id', $domain->client_id)
+                ->whereRaw('LOWER(label) = ?', [strtolower($domain->name)])
+                ->whereHas('productService', fn ($q) => $q->whereIn('category', ['Web Hosting', 'Business E-mail']))
+                ->get();
+            foreach ($hostingSubs as $sub) {
+                $sub->delete();
+            }
+            $hostingRemoved = $hostingSubs->count();
+
+            $domain->update([
+                'status' => 'cancelled',
+                'meta'   => array_merge($domain->meta ?? [], [
+                    'removed_by' => auth()->id(),
+                    'removed_at' => now()->toIso8601String(),
+                ]),
+            ]);
+        });
+
+        return response()->json([
+            'message' => "{$domain->name} removed" . ($hostingRemoved > 0 ? " — {$hostingRemoved} tracked hosting/email plan(s) removed too." : '.'),
+        ]);
+    }
+
+    /**
      * Order a registration or transfer-in: creates the pending Domain row and
      * its invoice. Nothing touches the registry here — the paid EPP call fires
      * from the payment hook (Workstream B3).
