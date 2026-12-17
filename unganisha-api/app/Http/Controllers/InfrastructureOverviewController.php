@@ -102,7 +102,7 @@ class InfrastructureOverviewController extends Controller
 
         // Default: soonest-expiring (or already past due) first, no expiry
         // at all last. Staff can switch to any other column explicitly.
-        $sortable = ['server', 'label', 'client', 'expires_at', 'status'];
+        $sortable = ['platform', 'server', 'label', 'client', 'expires_at', 'status'];
         $sortBy = in_array($request->sort_by, $sortable, true) ? $request->sort_by : 'expires_at';
         $sortDir = $request->sort_dir === 'desc' ? 'desc' : 'asc';
 

@@ -17,6 +17,7 @@ function ExpiryText({ date }: { date: string | null | undefined }) {
 }
 
 const SERVER_COLORS: Record<string, string> = { Linode: 'cyan' };
+const PLATFORM_COLORS: Record<string, string> = { cPanel: 'violet', Linode: 'cyan' };
 
 function SortableHeader({ column, label, sortBy, sortDir, onSort }: {
   column: string;
@@ -119,6 +120,7 @@ export default function InfrastructureOverview() {
             <Table striped highlightOnHover verticalSpacing="xs">
               <Table.Thead>
                 <Table.Tr>
+                  <SortableHeader column="platform" label="Platform" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
                   <SortableHeader column="server" label="Server" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
                   <SortableHeader column="label" label="Domain / Label" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
                   <SortableHeader column="client" label="Client" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
@@ -132,6 +134,9 @@ export default function InfrastructureOverview() {
               <Table.Tbody>
                 {rows.map((r) => (
                   <Table.Tr key={`${r.platform}-${r.id}`}>
+                    <Table.Td>
+                      <Badge size="sm" variant="light" color={PLATFORM_COLORS[r.platform] ?? 'gray'}>{r.platform}</Badge>
+                    </Table.Td>
                     <Table.Td>
                       <Badge size="sm" variant="light" color={SERVER_COLORS[r.server] ?? 'violet'}>{r.server}</Badge>
                       {r.points_to && r.points_to.length > 0 && (
@@ -166,7 +171,7 @@ export default function InfrastructureOverview() {
                   </Table.Tr>
                 ))}
                 {rows.length === 0 && (
-                  <Table.Tr><Table.Td colSpan={8}><Center p="md"><Text c="dimmed" size="sm">No results</Text></Center></Table.Td></Table.Tr>
+                  <Table.Tr><Table.Td colSpan={9}><Center p="md"><Text c="dimmed" size="sm">No results</Text></Center></Table.Td></Table.Tr>
                 )}
               </Table.Tbody>
             </Table>
