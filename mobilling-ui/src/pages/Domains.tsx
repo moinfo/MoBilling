@@ -1156,6 +1156,19 @@ function RenewModal({ domain, onClose }: { domain: DomainRecord | null; onClose:
     <Modal opened={!!domain} onClose={onClose} title={`Renew ${domain?.name}`} centered>
       <Stack>
         <NumberInput label="Years" min={1} max={10} value={years} onChange={(v) => setYears(Number(v) || 1)} />
+        {domain?.hosting_plan && !domain.auto_renew && (
+          <Alert color="teal" variant="light" p="xs">
+            Has a tracked hosting plan: <b>{domain.hosting_plan.name}</b>
+            {domain.hosting_plan.expire_date ? ` (expires ${dayjs(domain.hosting_plan.expire_date).format('D MMM YYYY')})` : ''}.
+            {' '}If it's due, it will be bundled into this same invoice.
+          </Alert>
+        )}
+        {domain?.auto_renew && domain.hosting_plan && (
+          <Alert color="yellow" variant="light" p="xs">
+            Auto-renew is on for this domain — hosting is never bundled in automatically
+            (the wallet payment that follows is for the domain alone).
+          </Alert>
+        )}
         <Text size="xs" c="dimmed">
           Creates a renewal invoice; the registry renewal runs automatically once it is paid.
         </Text>
