@@ -852,6 +852,38 @@ class DomainController extends Controller
     }
 
     /**
+     * Fix a drifted tracked expiry — sets the hosting/email plan's expire_date
+     * to match the domain's own expires_at (same match used everywhere else:
+     * client + label = domain name, the latest one if more than one somehow
+     * exists). Pure bookkeeping, same as assignHosting() — no invoice.
+     */
+    public function syncHostingDate(Domain $domain)
+    {
+        if (!$domain->expires_at) {
+            return response()->json(['message' => 'This domain has no expiry date to match.'], 422);
+        }
+
+        $sub = \App\Models\ClientSubscription::query()
+            ->where('client_id', $domain->client_id)
+            ->whereRaw('LOWER(label) = ?', [strtolower($domain->name)])
+            ->whereIn('status', ['active', 'suspended'])
+            ->whereHas('productService', fn ($q) => $q->whereIn('category', ['Web Hosting', 'Business E-mail']))
+            ->orderByDesc('expire_date')
+            ->first();
+
+        if (!$sub) {
+            return response()->json(['message' => 'No hosting/email plan tracked for this domain.'], 422);
+        }
+
+        $sub->update(['expire_date' => $domain->expires_at]);
+
+        return response()->json([
+            'data'    => $sub->load('productService:id,name,category'),
+            'message' => "{$sub->productService->name} expiry updated to match {$domain->name}.",
+        ]);
+    }
+
+    /**
      * Order a registration or transfer-in: creates the pending Domain row and
      * its invoice. Nothing touches the registry here — the paid EPP call fires
      * from the payment hook (Workstream B3).

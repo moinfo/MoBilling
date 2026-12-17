@@ -15,7 +15,7 @@ import {
 import {
   checkDomain, suggestDomains, getDomains, getDomainStats, getRegistrarCredit, getDomainLogs, orderDomain, renewDomain, retryDomain,
   confirmManualRegistration, confirmManualRenewal,
-  getDomainAuthInfo, setDomainAutoRenew, describeDomainAction, addExistingDomain, assignHostingToDomain,
+  getDomainAuthInfo, setDomainAutoRenew, describeDomainAction, addExistingDomain, assignHostingToDomain, syncHostingDateToDomain,
   createCreditTransfer, completeCreditTransfer, cancelCreditTransfer, RegistrarCredit, TransferEmail,
   DomainRecord, DomainCheckResult, DomainLogRow, DOMAIN_STATUS_COLORS,
   whoisDomain, WhoisResult, lookupRegistrarOne, RegistrarView,
@@ -90,6 +90,7 @@ export default function Domains() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [syncingHostingId, setSyncingHostingId] = useState<string | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState('');
   const [expiringOnly, setExpiringOnly] = useState(false);
@@ -199,6 +200,19 @@ export default function Domains() {
       notifications.show({ message: e?.response?.data?.message ?? 'Could not change auto-renew.', color: 'red' });
     } finally {
       setTogglingId(null);
+    }
+  };
+
+  const fixHostingDate = async (d: DomainRecord) => {
+    setSyncingHostingId(d.id);
+    try {
+      const res = await syncHostingDateToDomain(d.id);
+      qc.invalidateQueries({ queryKey: ['domains'] });
+      notifications.show({ message: res.data.message, color: 'teal' });
+    } catch (e: any) {
+      notifications.show({ message: e?.response?.data?.message ?? 'Could not fix the hosting date.', color: 'red' });
+    } finally {
+      setSyncingHostingId(null);
     }
   };
 
@@ -519,9 +533,19 @@ export default function Domains() {
                         ) : !d.hosting_plan.expire_date || !d.expires_at ? (
                           <Badge size="sm" variant="light" color="gray">No expiry set</Badge>
                         ) : hostingDateMismatch ? (
-                          <Tooltip label={`Domain: ${dayjs(d.expires_at).format('D MMM YYYY')} · Hosting: ${dayjs(d.hosting_plan.expire_date).format('D MMM YYYY')}`}>
-                            <Badge size="sm" variant="light" color="red">Mismatch</Badge>
-                          </Tooltip>
+                          <Group gap={4} wrap="nowrap">
+                            <Tooltip label={`Domain: ${dayjs(d.expires_at).format('D MMM YYYY')} · Hosting: ${dayjs(d.hosting_plan.expire_date).format('D MMM YYYY')}`}>
+                              <Badge size="sm" variant="light" color="red">Mismatch</Badge>
+                            </Tooltip>
+                            {can('domains.create') && (
+                              <Tooltip label="Set the hosting plan's expiry to match the domain's">
+                                <Button size="compact-xs" variant="light" color="teal"
+                                  loading={syncingHostingId === d.id} onClick={() => fixHostingDate(d)}>
+                                  Fix
+                                </Button>
+                              </Tooltip>
+                            )}
+                          </Group>
                         ) : (
                           <Badge size="sm" variant="light" color="teal">Match</Badge>
                         )}
