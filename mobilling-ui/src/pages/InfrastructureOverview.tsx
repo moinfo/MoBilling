@@ -1,12 +1,17 @@
 import { useState } from 'react';
 import {
   Title, Stack, Group, Table, Badge, Text, Paper, Select, TextInput, Loader, Center, Pagination, Anchor, Tooltip, Button,
+  ActionIcon,
 } from '@mantine/core';
-import { useQuery } from '@tanstack/react-query';
-import { IconSearch, IconExternalLink, IconArrowsSort, IconArrowUp, IconArrowDown, IconAlertTriangle } from '@tabler/icons-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { modals } from '@mantine/modals';
+import { notifications } from '@mantine/notifications';
+import { IconSearch, IconExternalLink, IconArrowsSort, IconArrowUp, IconArrowDown, IconAlertTriangle, IconEraser } from '@tabler/icons-react';
 import { useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { getInfrastructureOverview } from '../api/infrastructure';
+import { cancelDeadHostingRecord } from '../api/hosting';
+import { usePermissions } from '../hooks/usePermissions';
 import { formatCurrency } from '../utils/formatCurrency';
 
 function ExpiryText({ date }: { date: string | null | undefined }) {
@@ -45,6 +50,8 @@ function SortableHeader({ column, label, sortBy, sortDir, onSort }: {
 
 export default function InfrastructureOverview() {
   const navigate = useNavigate();
+  const qc = useQueryClient();
+  const { can } = usePermissions();
   const [platformFilter, setPlatformFilter] = useState('');
   const [domainTrackedFilter, setDomainTrackedFilter] = useState('');
   const [removedOnServerOnly, setRemovedOnServerOnly] = useState(false);
@@ -80,6 +87,30 @@ export default function InfrastructureOverview() {
   const overview = data?.data?.data;
   const rows = overview?.data ?? [];
   const lastPage = overview?.last_page ?? 1;
+
+  const cancelDeadRecord = (row: { id: string; label: string }) => {
+    modals.openConfirmModal({
+      title: 'Cancel stale hosting record',
+      children: (
+        <Text size="sm">
+          <Text span fw={600}>{row.label}</Text> was already confirmed gone from the real cPanel
+          server (deleted directly in WHM). This only closes out MoBilling's own record — it makes
+          no call to the server, since there's nothing left there to delete.
+        </Text>
+      ),
+      labels: { confirm: 'Cancel This Record', cancel: 'Back' },
+      confirmProps: { color: 'red' },
+      onConfirm: async () => {
+        try {
+          const res = await cancelDeadHostingRecord(row.id);
+          notifications.show({ message: res?.data?.message ?? 'Record cancelled.', color: 'green' });
+          qc.invalidateQueries({ queryKey: ['infrastructure-overview'] });
+        } catch (e: any) {
+          notifications.show({ message: e?.response?.data?.message ?? 'Action failed.', color: 'red' });
+        }
+      },
+    });
+  };
 
   return (
     <Stack gap="md">
@@ -200,9 +231,18 @@ export default function InfrastructureOverview() {
                       )}
                     </Table.Td>
                     <Table.Td>
-                      <Anchor size="xs" onClick={() => navigate(r.link)}>
-                        Open <IconExternalLink size={11} style={{ verticalAlign: 'middle' }} />
-                      </Anchor>
+                      <Group gap={4} wrap="nowrap">
+                        <Anchor size="xs" onClick={() => navigate(r.link)}>
+                          Open <IconExternalLink size={11} style={{ verticalAlign: 'middle' }} />
+                        </Anchor>
+                        {can('hosting.terminate') && r.platform === 'cPanel' && r.exists_on_server === false && !r.points_to && (
+                          <Tooltip label="Already gone from the real cPanel server — cancel this stale MoBilling record">
+                            <ActionIcon size="sm" variant="light" color="gray" onClick={() => cancelDeadRecord(r)}>
+                              <IconEraser size={13} />
+                            </ActionIcon>
+                          </Tooltip>
+                        )}
+                      </Group>
                     </Table.Td>
                   </Table.Tr>
                 ))}
