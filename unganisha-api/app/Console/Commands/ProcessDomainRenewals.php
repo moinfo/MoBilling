@@ -177,7 +177,12 @@ class ProcessDomainRenewals extends Command
     /**
      * Fold this domain's linked hosting-account plan into $document if it's
      * due soon and not already invoiced elsewhere — see the class docblock
-     * for why this is only ever called for manual-renew domains.
+     * for why this is only ever called for manual-renew domains. Reuses
+     * RenewalBundleService's own due/already-invoiced criteria
+     * (selfService: true — this is an unattended cron, same caution level
+     * as the WhatsApp bot; includeDomain: false — the domain itself is
+     * $document, handled by this command already) rather than re-deriving
+     * slightly different ones here.
      *
      * @return bool Whether a line item was actually appended.
      */
@@ -191,15 +196,12 @@ class ProcessDomainRenewals extends Command
             return false;
         }
 
-        $hostingSub = $bundler->hostingPlanSubscription($hostingAccount);
-        if (!$hostingSub || $hostingSub->status !== 'active' || !$hostingSub->expire_date) {
-            return false;
-        }
-        if ($hostingSub->expire_date->gt(now()->addDays(45)) || $bundler->hasCurrentInvoice($hostingSub)) {
+        ['billable' => $billable] = $bundler->billableSubscriptions($hostingAccount, selfService: true, includeDomain: false);
+        if (empty($billable)) {
             return false;
         }
 
-        $recurring->appendSubscriptionToInvoice($document, $hostingSub);
+        $recurring->appendSubscriptionToInvoice($document, $billable[0]);
 
         return true;
     }
