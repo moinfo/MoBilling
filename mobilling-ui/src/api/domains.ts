@@ -22,7 +22,7 @@ export interface DomainRecord {
     due_date: string | null;
   } | null;
   /** Hosting/email plan tracked for this domain (same client + label match a renewal would bundle), if any. */
-  hosting_plan: { name: string; category: string; status: string } | null;
+  hosting_plan: { name: string; category: string; status: string; expire_date: string | null } | null;
 }
 
 export interface RegistrarView {
@@ -177,6 +177,7 @@ export interface DomainStats {
   cancelled: number;
   failed: number;
   expiring_soon: number;
+  overdue_no_invoice: number;
   auto_renew: number;
   our_registrar: string | null;
   ours: number;

@@ -297,6 +297,9 @@ export default function Domains() {
           onClick={() => filterByStatus('pending')} />
         <DomainStatCard icon={<IconRepeat size={20} />} color="violet" label="Auto-renew On"
           value={stats?.auto_renew ?? '—'} />
+        <DomainStatCard icon={<IconAlertTriangle size={20} />} color="red" label="Overdue, No Invoice"
+          value={stats?.overdue_no_invoice ?? '—'} active={invoiceFilter === 'overdue'}
+          onClick={() => { setInvoiceFilter(invoiceFilter === 'overdue' ? '' : 'overdue'); setStatusFilter(''); setExpiringOnly(false); setPage(1); }} />
       </SimpleGrid>
 
       {(can('domains.settings') || can('domains.create')) && (stats?.registrar_summary?.unlinked_non_tz ?? 0) > 0 && (
@@ -420,12 +423,13 @@ export default function Domains() {
               { value: 'other', label: 'At another registrar' },
             ]} />
         )}
-        <Select size="xs" placeholder="Invoice: All" clearable w={160}
+        <Select size="xs" placeholder="Invoice: All" clearable w={190}
           value={invoiceFilter || null} onChange={(v) => { setInvoiceFilter(v ?? ''); setPage(1); }}
           data={[
             { value: 'none', label: 'No invoice' },
             { value: 'unpaid', label: 'Unpaid invoice' },
             { value: 'paid', label: 'Paid' },
+            { value: 'overdue', label: 'Overdue, no invoice ever' },
           ]} />
         <Select size="xs" placeholder="Hosting: All" clearable w={170}
           value={hostingFilter || null} onChange={(v) => { setHostingFilter(v ?? ''); setPage(1); }}
@@ -482,11 +486,26 @@ export default function Domains() {
                       <Table.Td><Text size="sm">{d.client?.name ?? '—'}</Text></Table.Td>
                       <Table.Td>
                         {d.hosting_plan ? (
-                          <Tooltip label={`${d.hosting_plan.category} — ${d.hosting_plan.status}`}>
-                            <Badge size="sm" variant="light" color={d.hosting_plan.status === 'suspended' ? 'orange' : 'teal'}>
-                              {d.hosting_plan.name}
-                            </Badge>
-                          </Tooltip>
+                          <Stack gap={2}>
+                            <Tooltip label={`${d.hosting_plan.category} — ${d.hosting_plan.status}`}>
+                              <Badge size="sm" variant="light" color={d.hosting_plan.status === 'suspended' ? 'orange' : 'teal'}>
+                                {d.hosting_plan.name}
+                              </Badge>
+                            </Tooltip>
+                            {d.hosting_plan.expire_date && (() => {
+                              const mismatched = !!d.expires_at
+                                && dayjs(d.hosting_plan!.expire_date).format('YYYY-MM-DD') !== dayjs(d.expires_at).format('YYYY-MM-DD');
+                              return (
+                                <Tooltip label={mismatched
+                                  ? `Domain expires ${dayjs(d.expires_at).format('D MMM YYYY')} — dates don't match`
+                                  : 'Matches domain expiry'}>
+                                  <Text size="xs" c={mismatched ? 'red' : 'dimmed'} fw={mismatched ? 600 : undefined}>
+                                    {dayjs(d.hosting_plan.expire_date).format('D MMM YYYY')}{mismatched ? ' ⚠' : ''}
+                                  </Text>
+                                </Tooltip>
+                              );
+                            })()}
+                          </Stack>
                         ) : (
                           <Text size="sm" c="dimmed">—</Text>
                         )}

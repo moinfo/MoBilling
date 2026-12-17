@@ -127,6 +127,14 @@ class DomainController extends Controller
                     ->select('id')->from('documents')->where('status', 'paid')),
                 'unpaid' => $query->whereNotNull('meta->renewal_document_id')->whereIn('meta->renewal_document_id', fn ($q) => $q
                     ->select('id')->from('documents')->whereNotIn('status', ['paid', 'cancelled'])),
+                // Past its own expiry date with no renewal invoice ever raised — the
+                // "fell through the cracks" case. Checked against expires_at directly
+                // rather than status='expired' alone: a domain just added by hand (or
+                // not yet caught by the nightly sync) can be past-due while still
+                // carrying status='active'.
+                'overdue' => $query->whereIn('status', ['active', 'expired'])
+                    ->whereNotNull('expires_at')->where('expires_at', '<=', now())
+                    ->whereNull('meta->renewal_document_id'),
                 default  => null,
             };
         }
@@ -198,9 +206,10 @@ class DomainController extends Controller
             $sub = ($hostingSubs->get($d->client_id . '|' . strtolower($d->name)) ?? collect())
                 ->sortByDesc('expire_date')->first();
             $d->setAttribute('hosting_plan', $sub ? [
-                'name'     => $sub->productService->name,
-                'category' => $sub->productService->category,
-                'status'   => $sub->status,
+                'name'        => $sub->productService->name,
+                'category'    => $sub->productService->category,
+                'status'      => $sub->status,
+                'expire_date' => $sub->expire_date?->format('Y-m-d'),
             ] : null);
         });
 
@@ -455,6 +464,11 @@ class DomainController extends Controller
             'failed'         => (int) ($byStatus['failed'] ?? 0),
             'expiring_soon'  => (clone $active)->whereNotNull('expires_at')
                 ->where('expires_at', '<=', now()->addDays(45))->count(),
+            // Past expiry with no renewal invoice ever raised at all (checked against
+            // expires_at itself, not status, for the same reason as index()'s 'overdue' filter).
+            'overdue_no_invoice' => Domain::whereIn('status', ['active', 'expired'])
+                ->whereNotNull('expires_at')->where('expires_at', '<=', now())
+                ->whereNull('meta->renewal_document_id')->count(),
             'auto_renew'     => (clone $active)->where('auto_renew', true)->count(),
             // registry-confirmed sponsorship (set by domains:sync from EPP cl_id)
             'our_registrar'  => $handle,
