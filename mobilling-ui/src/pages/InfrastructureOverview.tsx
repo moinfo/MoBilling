@@ -6,7 +6,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { modals } from '@mantine/modals';
 import { notifications } from '@mantine/notifications';
-import { IconSearch, IconExternalLink, IconArrowsSort, IconArrowUp, IconArrowDown, IconAlertTriangle, IconEraser, IconTool, IconCircleCheck } from '@tabler/icons-react';
+import { IconSearch, IconExternalLink, IconArrowsSort, IconArrowUp, IconArrowDown, IconAlertTriangle, IconEraser, IconTool, IconRosetteDiscountCheckFilled, IconRosetteDiscountCheck } from '@tabler/icons-react';
 import { useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { getInfrastructureOverview, fixDuplicateBilling } from '../api/infrastructure';
@@ -234,19 +234,19 @@ export default function InfrastructureOverview() {
                       <Group gap={4} wrap="nowrap">
                         <Text size="sm" fw={500}>{r.label}</Text>
                         {r.domain_id && (
-                          can('domains.verify') ? (
-                            <Tooltip label={r.verified_at ? `Verified ${dayjs(r.verified_at).format('D MMM YYYY')} — click to un-mark` : 'Mark this domain + its hosting as reviewed and confirmed correct'}>
-                              <ActionIcon
-                                size="xs" variant={r.verified_at ? 'filled' : 'light'} color="teal"
-                                loading={verifyingId === r.domain_id}
-                                onClick={() => r.domain_id && verifyDomain(r.domain_id)}
-                              >
-                                <IconCircleCheck size={12} />
-                              </ActionIcon>
+                          r.verified_at ? (
+                            <Tooltip label={`Verified ${dayjs(r.verified_at).format('D MMM YYYY')}${can('domains.verify') ? ' — click to un-mark' : ''}`}>
+                              <IconRosetteDiscountCheckFilled
+                                size={16} color="var(--mantine-color-blue-6)"
+                                style={{ cursor: can('domains.verify') ? 'pointer' : 'default', flexShrink: 0 }}
+                                onClick={() => can('domains.verify') && r.domain_id && verifyDomain(r.domain_id)}
+                              />
                             </Tooltip>
-                          ) : r.verified_at ? (
-                            <Tooltip label={`Verified ${dayjs(r.verified_at).format('D MMM YYYY')}`}>
-                              <IconCircleCheck size={14} color="var(--mantine-color-teal-6)" />
+                          ) : can('domains.verify') ? (
+                            <Tooltip label="Mark this domain + its hosting as reviewed and confirmed correct">
+                              <ActionIcon size="xs" variant="subtle" color="gray" loading={verifyingId === r.domain_id} onClick={() => r.domain_id && verifyDomain(r.domain_id)}>
+                                <IconRosetteDiscountCheck size={14} />
+                              </ActionIcon>
                             </Tooltip>
                           ) : null
                         )}

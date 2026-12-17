@@ -12,7 +12,7 @@ import {
   IconSearch, IconWorldWww, IconPlus, IconHistory, IconRefresh, IconKey,
   IconCheck, IconX, IconCopy, IconWorld, IconWallet, IconArrowsLeftRight, IconClockExclamation, IconAlertTriangle,
   IconHourglass, IconRepeat, IconShieldCheck, IconShieldOff, IconRotateClockwise, IconWorldCheck, IconServer, IconTrash,
-  IconCircleCheck,
+  IconRosetteDiscountCheckFilled, IconRosetteDiscountCheck,
 } from '@tabler/icons-react';
 import {
   checkDomain, suggestDomains, getDomains, getDomainStats, getRegistrarCredit, getDomainLogs, orderDomain, renewDomain, retryDomain,
@@ -547,7 +547,6 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
                   <Table.Th>Auto-renew</Table.Th>
                   <Table.Th>Invoice</Table.Th>
                   <Table.Th>Status</Table.Th>
-                  <Table.Th>Verified</Table.Th>
                   <Table.Th></Table.Th>
                 </Table.Tr>
               </Table.Thead>
@@ -563,6 +562,21 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
                       <Table.Td fw={500}>
                         <Group gap={6} wrap="nowrap">
                           <Anchor size="sm" fw={600} onClick={() => navigate(`/domains/${d.id}`)}>{d.name}</Anchor>
+                          {d.verified_at ? (
+                            <Tooltip label={`Verified ${dayjs(d.verified_at).format('D MMM YYYY')}${can('domains.verify') ? ' — click to un-mark' : ''}`}>
+                              <IconRosetteDiscountCheckFilled
+                                size={16} color="var(--mantine-color-blue-6)"
+                                style={{ cursor: can('domains.verify') ? 'pointer' : 'default', flexShrink: 0 }}
+                                onClick={() => can('domains.verify') && verifyDomain(d)}
+                              />
+                            </Tooltip>
+                          ) : can('domains.verify') ? (
+                            <Tooltip label="Mark this domain + its hosting as reviewed and confirmed correct">
+                              <ActionIcon size="xs" variant="subtle" color="gray" loading={verifyingId === d.id} onClick={() => verifyDomain(d)}>
+                                <IconRosetteDiscountCheck size={14} />
+                              </ActionIcon>
+                            </Tooltip>
+                          ) : null}
                           {isOurs && (
                             <Tooltip label={`Registry-confirmed on ${sponsor}`}>
                               <IconShieldCheck size={15} color="var(--mantine-color-teal-6)" />
@@ -677,25 +691,6 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
                           <Badge size="sm" color={DOMAIN_STATUS_COLORS[d.status]} variant="light">
                             {d.status}
                           </Badge>
-                        )}
-                      </Table.Td>
-                      <Table.Td>
-                        {can('domains.verify') ? (
-                          <Tooltip label={d.verified_at ? `Verified ${dayjs(d.verified_at).format('D MMM YYYY')} — click to un-mark` : 'Mark this domain + its hosting as reviewed and confirmed correct'}>
-                            <ActionIcon
-                              size="sm" variant={d.verified_at ? 'filled' : 'light'} color="teal"
-                              loading={verifyingId === d.id}
-                              onClick={() => verifyDomain(d)}
-                            >
-                              <IconCircleCheck size={15} />
-                            </ActionIcon>
-                          </Tooltip>
-                        ) : d.verified_at ? (
-                          <Tooltip label={`Verified ${dayjs(d.verified_at).format('D MMM YYYY')}`}>
-                            <IconCircleCheck size={16} color="var(--mantine-color-teal-6)" />
-                          </Tooltip>
-                        ) : (
-                          <Text size="xs" c="dimmed">—</Text>
                         )}
                       </Table.Td>
                       <Table.Td>

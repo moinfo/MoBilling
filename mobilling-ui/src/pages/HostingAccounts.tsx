@@ -8,7 +8,7 @@ import { notifications } from '@mantine/notifications';
 import {
   IconSearch, IconExternalLink, IconPlayerPause, IconPlayerPlay,
   IconTrash, IconPackage, IconHistory, IconWorld, IconReceipt2, IconAlertTriangle, IconRefresh, IconWallet,
-  IconEraser, IconCircleCheck,
+  IconEraser, IconRosetteDiscountCheckFilled, IconRosetteDiscountCheck,
 } from '@tabler/icons-react';
 import {
   getHostingAccounts, getHostingLogs, suspendHosting, unsuspendHosting, retryHosting,
@@ -373,19 +373,19 @@ export default function HostingAccounts() {
                           </Tooltip>
                         )}
                         {a.domain_id && (
-                          can('domains.verify') ? (
-                            <Tooltip label={a.domain_verified_at ? `Verified ${dayjs(a.domain_verified_at).format('D MMM YYYY')} — click to un-mark` : 'Mark this domain + its hosting as reviewed and confirmed correct'}>
-                              <ActionIcon
-                                size="xs" variant={a.domain_verified_at ? 'filled' : 'light'} color="teal"
-                                loading={verifyingDomainId === a.domain_id}
-                                onClick={() => a.domain_id && verifyDomain(a.domain_id)}
-                              >
-                                <IconCircleCheck size={12} />
-                              </ActionIcon>
+                          a.domain_verified_at ? (
+                            <Tooltip label={`Verified ${dayjs(a.domain_verified_at).format('D MMM YYYY')}${can('domains.verify') ? ' — click to un-mark' : ''}`}>
+                              <IconRosetteDiscountCheckFilled
+                                size={16} color="var(--mantine-color-blue-6)"
+                                style={{ cursor: can('domains.verify') ? 'pointer' : 'default', flexShrink: 0 }}
+                                onClick={() => can('domains.verify') && a.domain_id && verifyDomain(a.domain_id)}
+                              />
                             </Tooltip>
-                          ) : a.domain_verified_at ? (
-                            <Tooltip label={`Verified ${dayjs(a.domain_verified_at).format('D MMM YYYY')}`}>
-                              <IconCircleCheck size={14} color="var(--mantine-color-teal-6)" />
+                          ) : can('domains.verify') ? (
+                            <Tooltip label="Mark this domain + its hosting as reviewed and confirmed correct">
+                              <ActionIcon size="xs" variant="subtle" color="gray" loading={verifyingDomainId === a.domain_id} onClick={() => a.domain_id && verifyDomain(a.domain_id)}>
+                                <IconRosetteDiscountCheck size={14} />
+                              </ActionIcon>
                             </Tooltip>
                           ) : null
                         )}
