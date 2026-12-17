@@ -107,6 +107,7 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState(archiveMode ? 'cancelled' : '');
   const [expiringOnly, setExpiringOnly] = useState(false);
+  const [hideVerified, setHideVerified] = useState(true);
   const [oursFilter, setOursFilter] = useState<'' | '1' | '0'>('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -133,6 +134,7 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
   const params: Record<string, string> = { page: String(page), per_page: perPage };
   if (statusFilter) params.status = statusFilter;
   if (expiringOnly) params.expiring = '1';
+  if (hideVerified) params.hide_verified = '1';
   if (oursFilter) params.ours = oursFilter;
   if (search) params.search = search;
   if (registrarFilter) params.registrar = registrarFilter;
@@ -592,6 +594,13 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
           data={[
             { value: 'mismatch', label: "Dates don't match" },
           ]} />
+        <Button
+          size="xs" variant={hideVerified ? 'filled' : 'light'} color="blue"
+          leftSection={<IconRosetteDiscountCheckFilled size={14} />}
+          onClick={() => { setHideVerified((v) => !v); setPage(1); }}
+        >
+          {hideVerified ? 'Verified hidden — Show' : 'Hide verified'}
+        </Button>
       </Group>
 
       {isLoading ? (

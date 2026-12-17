@@ -107,6 +107,12 @@ class DomainController extends Controller
             // Domains page, which asks for status=cancelled explicitly.
             $query->where('status', '!=', 'cancelled');
         }
+        if ($request->boolean('hide_verified')) {
+            // Lets staff working through a review pass focus on what's
+            // actually left to check — already-confirmed domains stay out
+            // until explicitly shown again.
+            $query->whereNull('verified_at');
+        }
         if ($request->filled('client_id')) $query->where('client_id', $request->client_id);
         if ($request->filled('search')) {
             $query->where('name', 'like', "%{$request->search}%");
