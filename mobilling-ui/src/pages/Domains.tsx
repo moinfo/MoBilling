@@ -96,6 +96,7 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
   const [syncingHostingId, setSyncingHostingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
+  const [registryCheckFor, setRegistryCheckFor] = useState<DomainRecord | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState(archiveMode ? 'cancelled' : '');
   const [expiringOnly, setExpiringOnly] = useState(false);
@@ -697,6 +698,13 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
                               </ActionIcon>
                             </Tooltip>
                           )}
+                          {d.name.endsWith('.tz') && (
+                            <Tooltip label="Check this domain against the real TZNIC registry">
+                              <ActionIcon variant="light" color="gray" onClick={() => setRegistryCheckFor(d)}>
+                                <IconSearch size={15} />
+                              </ActionIcon>
+                            </Tooltip>
+                          )}
                           {can('domains.create') && d.meta?.awaiting_manual_registration && d.meta?.registrar === 'namecom' && (
                             <Tooltip label="Register at Name.com (review cost, then confirm)">
                               <ActionIcon variant="filled" color="red" onClick={() => setNcRegister(d)} aria-label="Register at Name.com">
@@ -792,6 +800,8 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
 
       <AssignHostingModal domain={assignHostingFor} onClose={() => setAssignHostingFor(null)} />
 
+      {registryCheckFor && <RegistryCheckModal domain={registryCheckFor} onClose={() => setRegistryCheckFor(null)} />}
+
       <ConfirmManualModal domain={confirmManualFor} onClose={() => setConfirmManualFor(null)} />
 
       <ConfirmManualRenewalModal domain={confirmRenewalFor} onClose={() => setConfirmRenewalFor(null)} />
@@ -882,6 +892,65 @@ function WhoisLine({ label, value }: { label: string; value: string | null }) {
   if (!value) return null;
   return (
     <Text size="sm"><Text span c="dimmed" size="xs" fw={600}>{label}: </Text>{value}</Text>
+  );
+}
+
+/** Per-domain live TZNIC registry check — same WHOIS result shown in the search tab, but for a domain already tracked here, so staff can compare against our own record before marking it Verified. */
+function RegistryCheckModal({ domain, onClose }: { domain: DomainRecord; onClose: () => void }) {
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['domain-whois-check', domain.name],
+    queryFn: () => whoisDomain(domain.name),
+  });
+  const r: WhoisResult | undefined = data?.data?.data;
+
+  return (
+    <Modal opened onClose={onClose} title={`Registry check — ${domain.name}`} size="md" centered>
+      {isLoading ? (
+        <Center p="lg"><Loader size="sm" /></Center>
+      ) : error ? (
+        <Alert color="red" variant="light">Could not reach the registry. Try again shortly.</Alert>
+      ) : !r?.found ? (
+        <Alert color="orange" variant="light" title="Not found at the registry">
+          MoBilling tracks this domain, but TZNIC's own WHOIS has no record of it — it may have
+          genuinely lapsed/been deleted there even though our status still says "{domain.status}".
+        </Alert>
+      ) : (
+        <Stack gap="xs">
+          <Group gap="xs">
+            {r.statuses.map((s) => (
+              <Badge key={s} size="sm" variant="light" color={/expired|delete|hold|blocked/i.test(s) ? 'red' : 'gray'}>{s}</Badge>
+            ))}
+            {r.registrar && (r.is_ours ? (
+              <Badge color="teal" variant="filled" leftSection={<IconShieldCheck size={12} />}>Your registrar · {r.registrar}</Badge>
+            ) : (
+              <Badge color="gray" variant="light">Registrar: {r.registrar}</Badge>
+            ))}
+          </Group>
+          <SimpleGrid cols={2} spacing={4}>
+            <WhoisLine label="Registrant" value={r.registrant} />
+            <WhoisLine label="Registered" value={r.registered} />
+            <WhoisLine label="Expires (registry)" value={r.expire} />
+            <WhoisLine label="Last changed" value={r.changed} />
+          </SimpleGrid>
+          {domain.expires_at && r.expire && (
+            <Alert
+              color={dayjs(domain.expires_at).format('YYYY-MM-DD') === dayjs(r.expire).format('YYYY-MM-DD') ? 'teal' : 'orange'}
+              variant="light" p="xs"
+            >
+              Our record: {dayjs(domain.expires_at).format('D MMM YYYY')} — {dayjs(domain.expires_at).format('YYYY-MM-DD') === dayjs(r.expire).format('YYYY-MM-DD') ? 'matches the registry.' : "doesn't match the registry."}
+            </Alert>
+          )}
+          {r.nameservers.length > 0 && (
+            <div>
+              <Text size="xs" c="dimmed" fw={600}>Nameservers</Text>
+              <Group gap={6} mt={2}>
+                {r.nameservers.map((ns) => <Badge key={ns} variant="outline" color="gray" radius="sm">{ns}</Badge>)}
+              </Group>
+            </div>
+          )}
+        </Stack>
+      )}
+    </Modal>
   );
 }
 
