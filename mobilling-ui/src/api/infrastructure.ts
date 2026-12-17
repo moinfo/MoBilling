@@ -9,6 +9,7 @@ export interface InfrastructureRow {
   billed_for: string | null;
   total_charge: number | null;
   charge_breakdown: string | null;
+  has_duplicate_billing: boolean;
   label: string;
   client: string | null;
   client_id: string | null;
@@ -32,3 +33,6 @@ export const getInfrastructureOverview = (params: {
   page?: number; per_page?: number; platform?: string; domain_tracked?: string; status?: string; search?: string;
   sort_by?: string; sort_dir?: 'asc' | 'desc'; removed_on_server?: string;
 }) => api.get<{ data: InfrastructureOverview }>('/infrastructure-overview', { params });
+
+export const fixDuplicateBilling = (domain: string, clientId: string) =>
+  api.post<{ message: string }>('/infrastructure-overview/fix-duplicate-billing', { domain, client_id: clientId });

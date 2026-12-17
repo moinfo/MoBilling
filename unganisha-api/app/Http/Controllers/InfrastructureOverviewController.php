@@ -148,13 +148,21 @@ class InfrastructureOverviewController extends Controller
                 'breakdown' => $lines->map(fn ($l) => $l['category'] . ': ' . number_format($l['amount'])),
             ];
         });
+        // More than one non-cancelled subscription in the same category for
+        // the same domain+client — e.g. two separate "Web Hosting" rows both
+        // counted above — doubles the charge shown. Confirmed live across
+        // 34 domains, mostly dated around the Jul–Sep 2026 WHMCS migration.
+        $hasDuplicateByKey = $bundleByKey->map(fn ($group) => $group
+            ->groupBy(fn ($s) => $s->productService->category ?? 'Other')
+            ->contains(fn ($catGroup) => $catGroup->count() > 1));
 
-        $all = $all->map(function ($r) use ($billedForByKey, $chargeByKey) {
+        $all = $all->map(function ($r) use ($billedForByKey, $chargeByKey, $hasDuplicateByKey) {
             $key = strtolower((string) $r['label']) . '|' . $r['client_id'];
             $r['billed_for'] = $billedForByKey->get($key) ?: null;
             $charge = $chargeByKey->get($key);
             $r['total_charge'] = $charge['total'] ?? null;
             $r['charge_breakdown'] = $charge ? $charge['breakdown']->implode(', ') : null;
+            $r['has_duplicate_billing'] = $hasDuplicateByKey->get($key, false);
             return $r;
         });
 
@@ -187,5 +195,53 @@ class InfrastructureOverviewController extends Controller
             'cpanel_count' => $cpanelCount,
             'linode_count' => $linodeCount,
         ]]);
+    }
+
+    /**
+     * Cancels the older of each pair/group of duplicate non-cancelled
+     * subscriptions (same domain + client + product category) — confirmed
+     * live across 34 domains, mostly created around the Jul–Sep 2026 WHMCS
+     * migration, each one doubling (or tripling) what the client's total
+     * charge shows. Keeps the newest in each group; never touches anything
+     * if there's nothing to fix, rather than guess on a single survivor.
+     */
+    public function fixDuplicateBilling(Request $request)
+    {
+        $tenantId = auth()->user()->tenant_id;
+        $data = $request->validate(['domain' => 'required|string', 'client_id' => 'required|uuid']);
+
+        $subs = \App\Models\ClientSubscription::where('tenant_id', $tenantId)
+            ->where('client_id', $data['client_id'])
+            ->whereRaw('LOWER(label) = ?', [strtolower($data['domain'])])
+            ->whereNotIn('status', ['cancelled'])
+            ->with('productService:id,category')
+            ->get();
+
+        $cancelled = [];
+        foreach ($subs->groupBy(fn ($s) => $s->productService->category ?? 'Other') as $category => $group) {
+            if ($group->count() <= 1) {
+                continue;
+            }
+            $sorted = $group->sortByDesc('created_at')->values();
+            $keep = $sorted->first();
+            foreach ($sorted->slice(1) as $dup) {
+                $dup->update([
+                    'status'   => 'cancelled',
+                    'metadata' => array_merge($dup->metadata ?? [], [
+                        'cancelled_as_duplicate'  => true,
+                        'cancelled_at'            => now()->toIso8601String(),
+                        'cancelled_by'            => auth()->id(),
+                        'kept_subscription_id'    => $keep->id,
+                    ]),
+                ]);
+                $cancelled[] = $category;
+            }
+        }
+
+        if (empty($cancelled)) {
+            return response()->json(['message' => 'No duplicate subscriptions found for this domain.'], 422);
+        }
+
+        return response()->json(['message' => 'Cancelled duplicate subscription(s): ' . implode(', ', $cancelled)]);
     }
 }

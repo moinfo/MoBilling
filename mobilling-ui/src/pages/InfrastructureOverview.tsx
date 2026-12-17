@@ -6,10 +6,10 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { modals } from '@mantine/modals';
 import { notifications } from '@mantine/notifications';
-import { IconSearch, IconExternalLink, IconArrowsSort, IconArrowUp, IconArrowDown, IconAlertTriangle, IconEraser } from '@tabler/icons-react';
+import { IconSearch, IconExternalLink, IconArrowsSort, IconArrowUp, IconArrowDown, IconAlertTriangle, IconEraser, IconTool } from '@tabler/icons-react';
 import { useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
-import { getInfrastructureOverview } from '../api/infrastructure';
+import { getInfrastructureOverview, fixDuplicateBilling } from '../api/infrastructure';
 import { cancelDeadHostingRecord } from '../api/hosting';
 import { usePermissions } from '../hooks/usePermissions';
 import { formatCurrency } from '../utils/formatCurrency';
@@ -112,6 +112,32 @@ export default function InfrastructureOverview() {
     });
   };
 
+  const fixDuplicate = (row: { label: string; client_id: string | null; client: string | null; charge_breakdown: string | null }) => {
+    if (!row.client_id) return;
+    modals.openConfirmModal({
+      title: 'Fix duplicate billing',
+      children: (
+        <Text size="sm">
+          <Text span fw={600}>{row.client}</Text> has more than one active subscription in the same
+          category for <Text span fw={600}>{row.label}</Text> (currently billed as: {row.charge_breakdown}).
+          This cancels the OLDER subscription in each duplicated category and keeps the newer one —
+          nothing else changes.
+        </Text>
+      ),
+      labels: { confirm: 'Fix This', cancel: 'Back' },
+      confirmProps: { color: 'orange' },
+      onConfirm: async () => {
+        try {
+          const res = await fixDuplicateBilling(row.label, row.client_id!);
+          notifications.show({ message: res?.data?.message ?? 'Fixed.', color: 'green' });
+          qc.invalidateQueries({ queryKey: ['infrastructure-overview'] });
+        } catch (e: any) {
+          notifications.show({ message: e?.response?.data?.message ?? 'Action failed.', color: 'red' });
+        }
+      },
+    });
+  };
+
   return (
     <Stack gap="md">
       <Group justify="space-between">
@@ -194,13 +220,22 @@ export default function InfrastructureOverview() {
                     <Table.Td><Text size="xs" c="dimmed">{r.plan ?? '—'}</Text></Table.Td>
                     <Table.Td><Text size="xs">{r.billed_for ?? '—'}</Text></Table.Td>
                     <Table.Td>
-                      {r.total_charge != null ? (
-                        <Tooltip label={r.charge_breakdown ?? ''} multiline w={260}>
-                          <Text size="xs" fw={500}>{formatCurrency(r.total_charge)}</Text>
-                        </Tooltip>
-                      ) : (
-                        <Text size="xs" c="dimmed">—</Text>
-                      )}
+                      <Group gap={4} wrap="nowrap">
+                        {r.total_charge != null ? (
+                          <Tooltip label={r.charge_breakdown ?? ''} multiline w={260}>
+                            <Text size="xs" fw={500}>{formatCurrency(r.total_charge)}</Text>
+                          </Tooltip>
+                        ) : (
+                          <Text size="xs" c="dimmed">—</Text>
+                        )}
+                        {r.has_duplicate_billing && can('client_subscriptions.delete') && (
+                          <Tooltip label="More than one active subscription in the same category is doubling this charge — fix it">
+                            <ActionIcon size="sm" variant="light" color="orange" onClick={() => fixDuplicate(r)}>
+                              <IconTool size={13} />
+                            </ActionIcon>
+                          </Tooltip>
+                        )}
+                      </Group>
                     </Table.Td>
                     <Table.Td>
                       <Badge size="sm" variant="light">{r.status}</Badge>
