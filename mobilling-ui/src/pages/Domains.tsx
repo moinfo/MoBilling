@@ -26,6 +26,8 @@ import {
 } from '../api/domains';
 import { getClients } from '../api/clients';
 import { getProductServices } from '../api/productServices';
+import { getDocument } from '../api/documents';
+import DocumentView from '../components/Billing/DocumentView';
 import DomainSuggestPanel from '../components/DomainSuggestPanel';
 import NameComManager from '../components/NameComManager';
 import NameComBulkRunModal from '../components/NameComBulkRunModal';
@@ -98,6 +100,7 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const [registryCheckFor, setRegistryCheckFor] = useState<DomainRecord | null>(null);
   const [bundlingInvoiceId, setBundlingInvoiceId] = useState<string | null>(null);
+  const [viewInvoiceId, setViewInvoiceId] = useState<string | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState(archiveMode ? 'cancelled' : '');
   const [expiringOnly, setExpiringOnly] = useState(false);
@@ -236,6 +239,13 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
       setVerifyingId(null);
     }
   };
+
+  const { data: viewInvoiceData, refetch: refetchViewInvoice } = useQuery({
+    queryKey: ['domain-invoice-view', viewInvoiceId],
+    queryFn: () => getDocument(viewInvoiceId!),
+    enabled: !!viewInvoiceId,
+  });
+  const viewInvoiceDoc = viewInvoiceData?.data?.data;
 
   const bundleHostingIntoInvoiceAction = async (d: DomainRecord) => {
     setBundlingInvoiceId(d.id);
@@ -657,8 +667,12 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
                       <Table.Td>
                         <Group gap={4} wrap="nowrap">
                           {d.latest_invoice ? (
-                            <Tooltip label={`${formatCurrency(d.latest_invoice.total)}${d.latest_invoice.due_date ? ` — due ${d.latest_invoice.due_date}` : ''}`}>
-                              <Badge size="sm" variant="light" color={INVOICE_STATUS_COLOR[d.latest_invoice.status] ?? 'gray'}>
+                            <Tooltip label={`${formatCurrency(d.latest_invoice.total)}${d.latest_invoice.due_date ? ` — due ${d.latest_invoice.due_date}` : ''} — click to view`}>
+                              <Badge
+                                size="sm" variant="light" color={INVOICE_STATUS_COLOR[d.latest_invoice.status] ?? 'gray'}
+                                style={{ cursor: 'pointer' }}
+                                onClick={() => setViewInvoiceId(d.latest_invoice!.id)}
+                              >
                                 {d.latest_invoice.number} · {d.latest_invoice.status}
                               </Badge>
                             </Tooltip>
@@ -819,6 +833,14 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
       <AssignHostingModal domain={assignHostingFor} onClose={() => setAssignHostingFor(null)} />
 
       {registryCheckFor && <RegistryCheckModal domain={registryCheckFor} onClose={() => setRegistryCheckFor(null)} />}
+
+      <Drawer opened={!!viewInvoiceId} onClose={() => setViewInvoiceId(null)} title="Invoice" size="xl" position="right">
+        {viewInvoiceDoc ? (
+          <DocumentView document={viewInvoiceDoc} onRefresh={refetchViewInvoice} onClose={() => setViewInvoiceId(null)} />
+        ) : (
+          <Center p="xl"><Loader size="sm" /></Center>
+        )}
+      </Drawer>
 
       <ConfirmManualModal domain={confirmManualFor} onClose={() => setConfirmManualFor(null)} />
 
