@@ -134,6 +134,7 @@ export default function InfrastructureOverview() {
                   <SortableHeader column="label" label="Domain / Label" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
                   <SortableHeader column="client" label="Client" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
                   <Table.Th>Plan</Table.Th>
+                  <Table.Th>Billed for</Table.Th>
                   <SortableHeader column="status" label="Status" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
                   <SortableHeader column="expires_at" label="Expires" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
                   <Table.Th>Our domain?</Table.Th>
@@ -157,12 +158,19 @@ export default function InfrastructureOverview() {
                     <Table.Td><Text size="sm" fw={500}>{r.label}</Text></Table.Td>
                     <Table.Td><Text size="sm">{r.client ?? '—'}</Text></Table.Td>
                     <Table.Td><Text size="xs" c="dimmed">{r.plan ?? '—'}</Text></Table.Td>
+                    <Table.Td><Text size="xs">{r.billed_for ?? '—'}</Text></Table.Td>
                     <Table.Td>
                       <Badge size="sm" variant="light">{r.status}</Badge>
                       {r.exists_on_server === false && (
-                        <Tooltip label="MoBilling still has this as an active record, but the account no longer exists on the real cPanel server — likely deleted directly in WHM">
-                          <Badge size="xs" variant="light" color="red" ml={4}>Removed on server</Badge>
-                        </Tooltip>
+                        r.points_to && r.points_to.length > 0 ? (
+                          <Tooltip label="No cPanel account exists here, but that's expected — this domain's real hosting is on Linode (see the Server column). Nothing to fix.">
+                            <Badge size="xs" variant="light" color="gray" ml={4}>No cPanel needed</Badge>
+                          </Tooltip>
+                        ) : (
+                          <Tooltip label="MoBilling still has this as an active record, but the account no longer exists on the real cPanel server, and nothing explains why — likely deleted directly in WHM. Needs cleanup.">
+                            <Badge size="xs" variant="light" color="red" ml={4}>Removed on server</Badge>
+                          </Tooltip>
+                        )
                       )}
                     </Table.Td>
                     <Table.Td>
@@ -187,7 +195,7 @@ export default function InfrastructureOverview() {
                   </Table.Tr>
                 ))}
                 {rows.length === 0 && (
-                  <Table.Tr><Table.Td colSpan={9}><Center p="md"><Text c="dimmed" size="sm">No results</Text></Center></Table.Td></Table.Tr>
+                  <Table.Tr><Table.Td colSpan={10}><Center p="md"><Text c="dimmed" size="sm">No results</Text></Center></Table.Td></Table.Tr>
                 )}
               </Table.Tbody>
             </Table>

@@ -8,10 +8,11 @@ import { notifications } from '@mantine/notifications';
 import {
   IconSearch, IconExternalLink, IconPlayerPause, IconPlayerPlay,
   IconTrash, IconPackage, IconHistory, IconWorld, IconReceipt2, IconAlertTriangle, IconRefresh, IconWallet,
+  IconEraser,
 } from '@tabler/icons-react';
 import {
   getHostingAccounts, getHostingLogs, suspendHosting, unsuspendHosting, retryHosting,
-  terminateHosting, changeHostingPackage, getHostingSso, getServerPackages,
+  terminateHosting, cancelDeadHostingRecord, changeHostingPackage, getHostingSso, getServerPackages,
   getHostingInvoicePreview, generateHostingInvoice,
   getHeldHostingSubscriptions, retryHeldHostingSubscription,
   HostingAccount, ProvisioningLog, HOSTING_STATUS_COLORS,
@@ -167,6 +168,7 @@ export default function HostingAccounts() {
   const [pkgFor, setPkgFor] = useState<HostingAccount | null>(null);
   const [pkgName, setPkgName] = useState('');
   const [terminateFor, setTerminateFor] = useState<HostingAccount | null>(null);
+  const [cancelDeadFor, setCancelDeadFor] = useState<HostingAccount | null>(null);
   const [invoiceGenFor, setInvoiceGenFor] = useState<HostingAccount | null>(null);
 
   const params: Record<string, string> = { page: String(page) };
@@ -384,9 +386,15 @@ export default function HostingAccounts() {
                         {a.status}
                       </Badge>
                       {a.exists_on_server === false && (
-                        <Tooltip label="MoBilling still has this as an active record, but the account no longer exists on the real cPanel server — likely deleted directly in WHM">
-                          <Badge size="xs" variant="light" color="red" ml={4}>Removed on server</Badge>
-                        </Tooltip>
+                        a.linode_points_to.length > 0 ? (
+                          <Tooltip label="No cPanel account exists here, but that's expected — this domain's real hosting is on Linode (see the warning icon next to the domain name). Nothing to fix.">
+                            <Badge size="xs" variant="light" color="gray" ml={4}>No cPanel needed</Badge>
+                          </Tooltip>
+                        ) : (
+                          <Tooltip label="MoBilling still has this as an active record, but the account no longer exists on the real cPanel server, and nothing explains why — likely deleted directly in WHM. Needs cleanup.">
+                            <Badge size="xs" variant="light" color="red" ml={4}>Removed on server</Badge>
+                          </Tooltip>
+                        )
                       )}
                     </Table.Td>
                     <Table.Td>
@@ -445,6 +453,13 @@ export default function HostingAccounts() {
                             </ActionIcon>
                           </Tooltip>
                         )}
+                        {can('hosting.terminate') && a.status !== 'terminated' && a.exists_on_server === false && a.linode_points_to.length === 0 && (
+                          <Tooltip label="Already gone from the real cPanel server — cancel this stale MoBilling record (no server call, nothing to delete there)">
+                            <ActionIcon variant="light" color="gray" onClick={() => setCancelDeadFor(a)}>
+                              <IconEraser size={15} />
+                            </ActionIcon>
+                          </Tooltip>
+                        )}
                       </Group>
                     </Table.Td>
                   </Table.Tr>
@@ -491,6 +506,27 @@ export default function HostingAccounts() {
                 setTerminateFor(null);
               }}>
               Terminate Account
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+
+      {/* Cancel dead record confirmation */}
+      <Modal opened={!!cancelDeadFor} onClose={() => setCancelDeadFor(null)} title="Cancel stale hosting record" centered>
+        <Stack>
+          <Text size="sm">
+            <Text span fw={600}>{cancelDeadFor?.domain}</Text> was already confirmed gone from the real
+            cPanel server (deleted directly in WHM). This only closes out MoBilling's own record — it
+            makes no call to the server, since there's nothing left there to delete.
+          </Text>
+          <Group justify="flex-end">
+            <Button variant="default" onClick={() => setCancelDeadFor(null)}>Cancel</Button>
+            <Button color="red"
+              onClick={() => {
+                if (cancelDeadFor) actionMutation.mutate({ fn: cancelDeadHostingRecord, id: cancelDeadFor.id });
+                setCancelDeadFor(null);
+              }}>
+              Cancel This Record
             </Button>
           </Group>
         </Stack>

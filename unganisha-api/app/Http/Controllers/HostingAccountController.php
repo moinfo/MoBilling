@@ -1042,9 +1042,16 @@ class HostingAccountController extends Controller
         // flag only exists for rows actually fetched, so filter before
         // paginate() or a removed account on page 3 would never surface.
         if ($request->boolean('removed_on_server')) {
-            $candidates = (clone $query)->get(['id', 'cpanel_username', 'server_id']);
+            // Only the genuinely unexplained ones — a missing account whose
+            // DNS already moved to Linode is expected (it was never really
+            // a cPanel account in practice) and shouldn't show up here as
+            // something needing cleanup.
+            $candidates = (clone $query)->with('server:id,hostname')->get(['id', 'domain', 'cpanel_username', 'server_id', 'package']);
             $existsOnServer = (new WhmAccountExistenceChecker())->check($candidates);
-            $query->whereIn('id', $candidates->filter(fn ($c) => $existsOnServer->get($c->id) === false)->pluck('id'));
+            $linodeFlagged = (new LinodeDnsMatcher())->flaggedDomains($candidates);
+            $query->whereIn('id', $candidates
+                ->filter(fn ($c) => $existsOnServer->get($c->id) === false && !$linodeFlagged->has($c->id))
+                ->pluck('id'));
         }
 
         // Soonest-expiring (or already past due) hosting plan first — same
@@ -1263,6 +1270,46 @@ class HostingAccountController extends Controller
     {
         TerminateHostingAccount::dispatch($hostingAccount);
         return response()->json(['message' => 'Termination started.'], 202);
+    }
+
+    /**
+     * For a cPanel account already confirmed gone from the real server
+     * (deleted directly in WHM, nothing left for TerminateHostingAccount's
+     * WHM API call to act on) — just closes out MoBilling's own stale
+     * bookkeeping row. No WHM call at all. Re-verifies server-side rather
+     * than trusting the UI's last fetch, and refuses if the "missing" is
+     * already explained by a Linode DNS move (that's expected, not dead).
+     */
+    public function cancelDeadRecord(HostingAccount $hostingAccount)
+    {
+        $hostingAccount->loadMissing('server:id,name,hostname');
+
+        $existsOnServer = (new WhmAccountExistenceChecker())->check(collect([$hostingAccount]))->get($hostingAccount->id);
+        if ($existsOnServer !== false) {
+            return response()->json([
+                'message' => $existsOnServer === null
+                    ? "Could not reach the server to verify — try again shortly."
+                    : "This account still exists on the real cPanel server — refusing to cancel it.",
+            ], 422);
+        }
+
+        $linodeFlagged = (new LinodeDnsMatcher())->flaggedDomains(collect([$hostingAccount]));
+        if ($linodeFlagged->has($hostingAccount->id)) {
+            return response()->json([
+                'message' => "This domain's DNS already points to Linode — its absence here is expected, not something to clean up.",
+            ], 422);
+        }
+
+        $hostingAccount->update([
+            'status' => 'terminated',
+            'meta'   => array_merge($hostingAccount->meta ?? [], [
+                'cancelled_as_dead_record' => true,
+                'cancelled_at'             => now()->toIso8601String(),
+                'cancelled_by'             => auth()->id(),
+            ]),
+        ]);
+
+        return response()->json(['message' => "{$hostingAccount->domain}'s stale cPanel record cancelled."]);
     }
 
     public function changePackage(Request $request, HostingAccount $hostingAccount)

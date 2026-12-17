@@ -783,6 +783,7 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'tenant'])->group(function ()
     Route::middleware('permission:hosting.suspend')->post('/hosting-accounts/{hostingAccount}/suspend', [\App\Http\Controllers\HostingAccountController::class, 'suspend']);
     Route::middleware('permission:hosting.suspend')->post('/hosting-accounts/{hostingAccount}/unsuspend', [\App\Http\Controllers\HostingAccountController::class, 'unsuspend']);
     Route::middleware('permission:hosting.terminate')->post('/hosting-accounts/{hostingAccount}/terminate', [\App\Http\Controllers\HostingAccountController::class, 'terminate']);
+    Route::middleware('permission:hosting.terminate')->post('/hosting-accounts/{hostingAccount}/cancel-dead-record', [\App\Http\Controllers\HostingAccountController::class, 'cancelDeadRecord']);
     Route::middleware('permission:hosting.change_package')->post('/hosting-accounts/{hostingAccount}/change-package', [\App\Http\Controllers\HostingAccountController::class, 'changePackage']);
     Route::middleware('permission:hosting.sso')->post('/hosting-accounts/{hostingAccount}/sso', [\App\Http\Controllers\HostingAccountController::class, 'sso']);
     Route::middleware('permission:hosting.change_package')->post('/hosting-accounts/{hostingAccount}/password', [\App\Http\Controllers\HostingServiceController::class, 'changePassword']);

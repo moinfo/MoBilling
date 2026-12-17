@@ -339,6 +339,7 @@ export const suspendHosting = (id: string) => api.post(`/hosting-accounts/${id}/
 export const unsuspendHosting = (id: string) => api.post(`/hosting-accounts/${id}/unsuspend`);
 export const retryHosting = (id: string) => api.post(`/hosting-accounts/${id}/retry`);
 export const terminateHosting = (id: string) => api.post(`/hosting-accounts/${id}/terminate`);
+export const cancelDeadHostingRecord = (id: string) => api.post(`/hosting-accounts/${id}/cancel-dead-record`);
 export const changeHostingPackage = (id: string, pkg: string) =>
   api.post(`/hosting-accounts/${id}/change-package`, { package: pkg });
 export const getHostingSso = (id: string) => api.post<{ url: string }>(`/hosting-accounts/${id}/sso`);

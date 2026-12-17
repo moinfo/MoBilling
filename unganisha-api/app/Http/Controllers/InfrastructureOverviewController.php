@@ -105,7 +105,9 @@ class InfrastructureOverviewController extends Controller
             // and null == false is true in PHP — would wrongly include
             // every "unknown" row (e.g. real Linode VPS instances, which
             // deliberately carry exists_on_server = null, not false).
-            $all = $all->where('exists_on_server', '===', false);
+            // Also exclude ones already explained by a Linode DNS move
+            // (points_to set) — expected, not something to clean up.
+            $all = $all->filter(fn ($r) => $r['exists_on_server'] === false && empty($r['points_to']));
         }
         if ($request->filled('search')) {
             $s = strtolower($request->search);
@@ -130,6 +132,28 @@ class InfrastructureOverviewController extends Controller
         $page = max((int) $request->get('page', 1), 1);
         $total = $all->count();
         $items = $all->slice(($page - 1) * $perPage, $perPage)->values();
+
+        // What the client is actually billed for this domain overall — not
+        // just this one row's own plan — so a "System" (Linode) row and its
+        // sibling "Individual E-mail" (cPanel) row for the same domain both
+        // show the full picture, e.g. "Domain + Web Hosting + Business
+        // E-mail", not just their own slice of it.
+        $clientIds = $items->pluck('client_id')->filter()->unique();
+        $labels = $items->pluck('label')->filter()->map(fn ($l) => strtolower($l))->unique();
+        $bundleSubs = \App\Models\ClientSubscription::where('tenant_id', $tenantId)
+            ->whereIn('client_id', $clientIds)
+            ->whereNotIn('status', ['cancelled'])
+            ->with('productService:id,category')
+            ->get(['id', 'label', 'client_id', 'product_service_id', 'status']);
+        $billedForByKey = $bundleSubs
+            ->filter(fn ($s) => $s->label && $labels->contains(strtolower($s->label)))
+            ->groupBy(fn ($s) => strtolower($s->label) . '|' . $s->client_id)
+            ->map(fn ($group) => $group->pluck('productService.category')->filter()->unique()->values()->implode(' + '));
+
+        $items = $items->map(function ($r) use ($billedForByKey) {
+            $r['billed_for'] = $billedForByKey->get(strtolower((string) $r['label']) . '|' . $r['client_id']) ?: null;
+            return $r;
+        });
 
         return response()->json(['data' => [
             'data'         => $items,

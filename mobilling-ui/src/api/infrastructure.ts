@@ -6,6 +6,7 @@ export interface InfrastructureRow {
   server: string;
   points_to: string[] | null;
   exists_on_server: boolean | null;
+  billed_for: string | null;
   label: string;
   client: string | null;
   client_id: string | null;
