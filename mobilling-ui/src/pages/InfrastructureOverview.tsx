@@ -6,11 +6,12 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { modals } from '@mantine/modals';
 import { notifications } from '@mantine/notifications';
-import { IconSearch, IconExternalLink, IconArrowsSort, IconArrowUp, IconArrowDown, IconAlertTriangle, IconEraser, IconTool } from '@tabler/icons-react';
+import { IconSearch, IconExternalLink, IconArrowsSort, IconArrowUp, IconArrowDown, IconAlertTriangle, IconEraser, IconTool, IconCircleCheck } from '@tabler/icons-react';
 import { useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { getInfrastructureOverview, fixDuplicateBilling } from '../api/infrastructure';
 import { cancelDeadHostingRecord } from '../api/hosting';
+import { toggleDomainVerified } from '../api/domains';
 import { usePermissions } from '../hooks/usePermissions';
 import { formatCurrency } from '../utils/formatCurrency';
 
@@ -59,6 +60,7 @@ export default function InfrastructureOverview() {
   const [page, setPage] = useState(1);
   const [sortBy, setSortBy] = useState('expires_at');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const [verifyingId, setVerifyingId] = useState<string | null>(null);
 
   const toggleSort = (column: string) => {
     if (sortBy === column) {
@@ -110,6 +112,19 @@ export default function InfrastructureOverview() {
         }
       },
     });
+  };
+
+  const verifyDomain = async (domainId: string) => {
+    setVerifyingId(domainId);
+    try {
+      const res = await toggleDomainVerified(domainId);
+      notifications.show({ message: res?.data?.message ?? 'Updated.', color: 'teal' });
+      qc.invalidateQueries({ queryKey: ['infrastructure-overview'] });
+    } catch (e: any) {
+      notifications.show({ message: e?.response?.data?.message ?? 'Could not update verified status.', color: 'red' });
+    } finally {
+      setVerifyingId(null);
+    }
   };
 
   const fixDuplicate = (row: { label: string; client_id: string | null; client: string | null; charge_breakdown: string | null }) => {
@@ -215,7 +230,28 @@ export default function InfrastructureOverview() {
                         </Tooltip>
                       )}
                     </Table.Td>
-                    <Table.Td><Text size="sm" fw={500}>{r.label}</Text></Table.Td>
+                    <Table.Td>
+                      <Group gap={4} wrap="nowrap">
+                        <Text size="sm" fw={500}>{r.label}</Text>
+                        {r.domain_id && (
+                          can('domains.verify') ? (
+                            <Tooltip label={r.verified_at ? `Verified ${dayjs(r.verified_at).format('D MMM YYYY')} — click to un-mark` : 'Mark this domain + its hosting as reviewed and confirmed correct'}>
+                              <ActionIcon
+                                size="xs" variant={r.verified_at ? 'filled' : 'light'} color="teal"
+                                loading={verifyingId === r.domain_id}
+                                onClick={() => r.domain_id && verifyDomain(r.domain_id)}
+                              >
+                                <IconCircleCheck size={12} />
+                              </ActionIcon>
+                            </Tooltip>
+                          ) : r.verified_at ? (
+                            <Tooltip label={`Verified ${dayjs(r.verified_at).format('D MMM YYYY')}`}>
+                              <IconCircleCheck size={14} color="var(--mantine-color-teal-6)" />
+                            </Tooltip>
+                          ) : null
+                        )}
+                      </Group>
+                    </Table.Td>
                     <Table.Td><Text size="sm">{r.client ?? '—'}</Text></Table.Td>
                     <Table.Td><Text size="xs" c="dimmed">{r.plan ?? '—'}</Text></Table.Td>
                     <Table.Td><Text size="xs">{r.billed_for ?? '—'}</Text></Table.Td>

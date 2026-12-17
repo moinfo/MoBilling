@@ -869,6 +869,7 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'tenant'])->group(function ()
     Route::middleware('permission:domains.create')->post('/domains/{domain}/assign-hosting', [\App\Http\Controllers\DomainController::class, 'assignHosting']);
     Route::middleware('permission:domains.create')->post('/domains/{domain}/sync-hosting-date', [\App\Http\Controllers\DomainController::class, 'syncHostingDate']);
     Route::middleware('permission:domains.delete')->delete('/domains/{domain}', [\App\Http\Controllers\DomainController::class, 'destroy']);
+    Route::middleware('permission:domains.verify')->post('/domains/{domain}/toggle-verified', [\App\Http\Controllers\DomainController::class, 'toggleVerified']);
 
     // Admin ordering on behalf of a client (WHMCS-style "Add New Order").
     // Reuses the portal storefront controller; staff pass client_id explicitly.

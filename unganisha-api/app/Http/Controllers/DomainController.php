@@ -945,6 +945,24 @@ class DomainController extends Controller
     }
 
     /**
+     * Marks a domain (and, by convention, its hosting/billing picture
+     * alongside it) as manually reviewed and confirmed correct — purely a
+     * staff bookkeeping flag, no registry/server call. Toggling again
+     * clears it, so a later change can be caught by re-reviewing.
+     */
+    public function toggleVerified(Domain $domain)
+    {
+        $domain->update($domain->verified_at
+            ? ['verified_at' => null, 'verified_by' => null]
+            : ['verified_at' => now(), 'verified_by' => auth()->id()]);
+
+        return response()->json([
+            'data'    => $domain->fresh(),
+            'message' => $domain->verified_at ? "{$domain->name} marked verified." : "{$domain->name} un-marked.",
+        ]);
+    }
+
+    /**
      * Order a registration or transfer-in: creates the pending Domain row and
      * its invoice. Nothing touches the registry here — the paid EPP call fires
      * from the payment hook (Workstream B3).

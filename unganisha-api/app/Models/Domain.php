@@ -16,7 +16,7 @@ class Domain extends Model
         'tenant_id', 'client_id', 'registrar_account_id', 'name', 'status',
         'registrant_handle', 'admin_handle', 'nsset_handle', 'keyset_handle',
         'registered_at', 'expires_at', 'auto_renew', 'client_subscription_id',
-        'epp_auth_info', 'meta', 'legacy_id',
+        'epp_auth_info', 'meta', 'legacy_id', 'verified_at', 'verified_by',
     ];
 
     protected $casts = [
@@ -25,6 +25,7 @@ class Domain extends Model
         'auto_renew'    => 'boolean',
         'epp_auth_info' => 'encrypted',
         'meta'          => 'array',
+        'verified_at'   => 'datetime',
     ];
 
     protected $hidden = ['epp_auth_info'];

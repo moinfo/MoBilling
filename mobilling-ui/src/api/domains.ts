@@ -23,6 +23,9 @@ export interface DomainRecord {
   } | null;
   /** Hosting/email plan tracked for this domain (same client + label match a renewal would bundle), if any. */
   hosting_plan: { name: string; category: string; status: string; expire_date: string | null } | null;
+  /** Staff has manually reviewed this domain + its hosting and confirmed it's correct. */
+  verified_at: string | null;
+  verified_by: string | null;
 }
 
 export interface RegistrarView {
@@ -261,6 +264,10 @@ export const syncHostingDateToDomain = (domainId: string) =>
 /** Admin-only: remove an expired domain (and any tracked hosting/email plan) from our own records. */
 export const deleteExpiredDomain = (domainId: string) =>
   api.delete<{ message: string }>(`/domains/${domainId}`);
+
+/** Toggles manual "reviewed, confirmed correct" status for this domain + its hosting. */
+export const toggleDomainVerified = (domainId: string) =>
+  api.post<{ data: DomainRecord; message: string }>(`/domains/${domainId}/toggle-verified`);
 
 export interface RegistryGapRow {
   name: string;

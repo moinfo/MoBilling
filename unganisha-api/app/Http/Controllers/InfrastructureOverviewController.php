@@ -124,6 +124,14 @@ class InfrastructureOverviewController extends Controller
         // itself works correctly.
         $clientIds = $all->pluck('client_id')->filter()->unique();
         $labels = $all->pluck('label')->filter()->map(fn ($l) => strtolower($l))->unique();
+
+        // Staff "reviewed, confirmed correct" mark lives on the Domain
+        // record itself (one per domain, not per cPanel/Linode row).
+        $domainByLowerName = Domain::where('tenant_id', $tenantId)
+            ->whereIn('name', $labels)
+            ->get(['id', 'name', 'verified_at'])
+            ->keyBy(fn ($d) => strtolower($d->name));
+
         $bundleSubs = \App\Models\ClientSubscription::where('tenant_id', $tenantId)
             ->whereIn('client_id', $clientIds)
             ->whereNotIn('status', ['cancelled'])
@@ -156,13 +164,16 @@ class InfrastructureOverviewController extends Controller
             ->groupBy(fn ($s) => $s->productService->category ?? 'Other')
             ->contains(fn ($catGroup) => $catGroup->count() > 1));
 
-        $all = $all->map(function ($r) use ($billedForByKey, $chargeByKey, $hasDuplicateByKey) {
+        $all = $all->map(function ($r) use ($billedForByKey, $chargeByKey, $hasDuplicateByKey, $domainByLowerName) {
             $key = strtolower((string) $r['label']) . '|' . $r['client_id'];
             $r['billed_for'] = $billedForByKey->get($key) ?: null;
             $charge = $chargeByKey->get($key);
             $r['total_charge'] = $charge['total'] ?? null;
             $r['charge_breakdown'] = $charge ? $charge['breakdown']->implode(', ') : null;
             $r['has_duplicate_billing'] = $hasDuplicateByKey->get($key, false);
+            $domain = $domainByLowerName->get(strtolower((string) $r['label']));
+            $r['domain_id'] = $domain?->id;
+            $r['verified_at'] = $domain?->verified_at;
             return $r;
         });
 

@@ -41,6 +41,8 @@ export interface HostingAccount {
   linode_points_to: string[];
   /** true = confirmed still on the real WHM server, false = confirmed deleted there directly, null = couldn't be verified right now. */
   exists_on_server: boolean | null;
+  domain_id: string | null;
+  domain_verified_at: string | null;
 }
 
 export interface ProvisioningLog {

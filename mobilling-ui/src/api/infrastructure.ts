@@ -10,6 +10,8 @@ export interface InfrastructureRow {
   total_charge: number | null;
   charge_breakdown: string | null;
   has_duplicate_billing: boolean;
+  domain_id: string | null;
+  verified_at: string | null;
   label: string;
   client: string | null;
   client_id: string | null;

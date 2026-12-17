@@ -1069,6 +1069,7 @@ class HostingAccountController extends Controller
         // (same convention used throughout the hosting integration).
         $domainNames = $paginated->getCollection()->pluck('domain')->filter()->unique()->values();
         $domainExpiry = Domain::whereIn('name', $domainNames)->pluck('expires_at', 'name');
+        $domainsByName = Domain::whereIn('name', $domainNames)->get(['id', 'name', 'verified_at'])->keyBy('name');
 
         // Most recent invoice generated for this subscription's renewal —
         // surfaces the exact gap staff spotted: an account expires (or is
@@ -1085,10 +1086,13 @@ class HostingAccountController extends Controller
         $linodePointsTo = (new LinodeDnsMatcher())->flaggedDomains($paginated->getCollection());
         $existsOnServer = (new WhmAccountExistenceChecker())->check($paginated->getCollection());
 
-        $paginated->getCollection()->transform(function ($account) use ($domainExpiry, $latestLogBySub, $linodePointsTo, $existsOnServer) {
+        $paginated->getCollection()->transform(function ($account) use ($domainExpiry, $domainsByName, $latestLogBySub, $linodePointsTo, $existsOnServer) {
             $account->domain_expires_at = $domainExpiry->get($account->domain)?->toDateString();
             $account->linode_points_to = $linodePointsTo->get($account->id) ?? [];
             $account->exists_on_server = $existsOnServer->get($account->id);
+            $domain = $domainsByName->get($account->domain);
+            $account->domain_id = $domain?->id;
+            $account->domain_verified_at = $domain?->verified_at;
             $log = $account->subscription ? $latestLogBySub->get($account->subscription->id) : null;
             $account->latest_invoice = $log?->document ? [
                 'id'              => $log->document->id,

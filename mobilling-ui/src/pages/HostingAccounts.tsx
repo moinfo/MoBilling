@@ -8,7 +8,7 @@ import { notifications } from '@mantine/notifications';
 import {
   IconSearch, IconExternalLink, IconPlayerPause, IconPlayerPlay,
   IconTrash, IconPackage, IconHistory, IconWorld, IconReceipt2, IconAlertTriangle, IconRefresh, IconWallet,
-  IconEraser,
+  IconEraser, IconCircleCheck,
 } from '@tabler/icons-react';
 import {
   getHostingAccounts, getHostingLogs, suspendHosting, unsuspendHosting, retryHosting,
@@ -17,6 +17,7 @@ import {
   getHeldHostingSubscriptions, retryHeldHostingSubscription,
   HostingAccount, ProvisioningLog, HOSTING_STATUS_COLORS,
 } from '../api/hosting';
+import { toggleDomainVerified } from '../api/domains';
 import { usePermissions } from '../hooks/usePermissions';
 import { useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
@@ -169,6 +170,7 @@ export default function HostingAccounts() {
   const [pkgName, setPkgName] = useState('');
   const [terminateFor, setTerminateFor] = useState<HostingAccount | null>(null);
   const [cancelDeadFor, setCancelDeadFor] = useState<HostingAccount | null>(null);
+  const [verifyingDomainId, setVerifyingDomainId] = useState<string | null>(null);
   const [invoiceGenFor, setInvoiceGenFor] = useState<HostingAccount | null>(null);
 
   const params: Record<string, string> = { page: String(page) };
@@ -194,6 +196,19 @@ export default function HostingAccounts() {
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['hosting-accounts'] });
     qc.invalidateQueries({ queryKey: ['hosting-accounts-held'] });
+  };
+
+  const verifyDomain = async (domainId: string) => {
+    setVerifyingDomainId(domainId);
+    try {
+      const res = await toggleDomainVerified(domainId);
+      notifications.show({ message: res?.data?.message ?? 'Updated.', color: 'teal' });
+      invalidate();
+    } catch (e: any) {
+      notifications.show({ message: e?.response?.data?.message ?? 'Could not update verified status.', color: 'red' });
+    } finally {
+      setVerifyingDomainId(null);
+    }
   };
 
   const actionMutation = useMutation({
@@ -356,6 +371,23 @@ export default function HostingAccounts() {
                           <Tooltip label={`DNS no longer points to this cPanel's server — it resolves to ${a.linode_points_to.join(', ')} instead. This account is likely unused.`}>
                             <IconAlertTriangle size={14} color="var(--mantine-color-orange-6)" />
                           </Tooltip>
+                        )}
+                        {a.domain_id && (
+                          can('domains.verify') ? (
+                            <Tooltip label={a.domain_verified_at ? `Verified ${dayjs(a.domain_verified_at).format('D MMM YYYY')} — click to un-mark` : 'Mark this domain + its hosting as reviewed and confirmed correct'}>
+                              <ActionIcon
+                                size="xs" variant={a.domain_verified_at ? 'filled' : 'light'} color="teal"
+                                loading={verifyingDomainId === a.domain_id}
+                                onClick={() => a.domain_id && verifyDomain(a.domain_id)}
+                              >
+                                <IconCircleCheck size={12} />
+                              </ActionIcon>
+                            </Tooltip>
+                          ) : a.domain_verified_at ? (
+                            <Tooltip label={`Verified ${dayjs(a.domain_verified_at).format('D MMM YYYY')}`}>
+                              <IconCircleCheck size={14} color="var(--mantine-color-teal-6)" />
+                            </Tooltip>
+                          ) : null
                         )}
                       </Group>
                     </Table.Td>

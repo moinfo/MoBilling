@@ -12,11 +12,13 @@ import {
   IconSearch, IconWorldWww, IconPlus, IconHistory, IconRefresh, IconKey,
   IconCheck, IconX, IconCopy, IconWorld, IconWallet, IconArrowsLeftRight, IconClockExclamation, IconAlertTriangle,
   IconHourglass, IconRepeat, IconShieldCheck, IconShieldOff, IconRotateClockwise, IconWorldCheck, IconServer, IconTrash,
+  IconCircleCheck,
 } from '@tabler/icons-react';
 import {
   checkDomain, suggestDomains, getDomains, getDomainStats, getRegistrarCredit, getDomainLogs, orderDomain, renewDomain, retryDomain,
   confirmManualRegistration, confirmManualRenewal,
   getDomainAuthInfo, setDomainAutoRenew, describeDomainAction, addExistingDomain, assignHostingToDomain, syncHostingDateToDomain, deleteExpiredDomain,
+  toggleDomainVerified,
   createCreditTransfer, completeCreditTransfer, cancelCreditTransfer, RegistrarCredit, TransferEmail,
   DomainRecord, DomainCheckResult, DomainLogRow, DOMAIN_STATUS_COLORS,
   whoisDomain, WhoisResult, lookupRegistrarOne, RegistrarView,
@@ -93,6 +95,7 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [syncingHostingId, setSyncingHostingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState(archiveMode ? 'cancelled' : '');
   const [expiringOnly, setExpiringOnly] = useState(false);
@@ -216,6 +219,19 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
       notifications.show({ message: e?.response?.data?.message ?? 'Could not fix the hosting date.', color: 'red' });
     } finally {
       setSyncingHostingId(null);
+    }
+  };
+
+  const verifyDomain = async (d: DomainRecord) => {
+    setVerifyingId(d.id);
+    try {
+      const res = await toggleDomainVerified(d.id);
+      qc.invalidateQueries({ queryKey: ['domains'] });
+      notifications.show({ message: res.data.message, color: 'teal' });
+    } catch (e: any) {
+      notifications.show({ message: e?.response?.data?.message ?? 'Could not update verified status.', color: 'red' });
+    } finally {
+      setVerifyingId(null);
     }
   };
 
@@ -514,6 +530,7 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
                   <Table.Th>Auto-renew</Table.Th>
                   <Table.Th>Invoice</Table.Th>
                   <Table.Th>Status</Table.Th>
+                  <Table.Th>Verified</Table.Th>
                   <Table.Th></Table.Th>
                 </Table.Tr>
               </Table.Thead>
@@ -634,6 +651,25 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
                           <Badge size="sm" color={DOMAIN_STATUS_COLORS[d.status]} variant="light">
                             {d.status}
                           </Badge>
+                        )}
+                      </Table.Td>
+                      <Table.Td>
+                        {can('domains.verify') ? (
+                          <Tooltip label={d.verified_at ? `Verified ${dayjs(d.verified_at).format('D MMM YYYY')} — click to un-mark` : 'Mark this domain + its hosting as reviewed and confirmed correct'}>
+                            <ActionIcon
+                              size="sm" variant={d.verified_at ? 'filled' : 'light'} color="teal"
+                              loading={verifyingId === d.id}
+                              onClick={() => verifyDomain(d)}
+                            >
+                              <IconCircleCheck size={15} />
+                            </ActionIcon>
+                          </Tooltip>
+                        ) : d.verified_at ? (
+                          <Tooltip label={`Verified ${dayjs(d.verified_at).format('D MMM YYYY')}`}>
+                            <IconCircleCheck size={16} color="var(--mantine-color-teal-6)" />
+                          </Tooltip>
+                        ) : (
+                          <Text size="xs" c="dimmed">—</Text>
                         )}
                       </Table.Td>
                       <Table.Td>
