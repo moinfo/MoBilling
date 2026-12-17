@@ -119,55 +119,20 @@ class FredHttpDriver implements RegistrarDriver
     }
 
     /**
-     * Every domain the bridge's own database has for this registrant, paged
-     * through — not part of RegistrarDriver (no other driver supports it),
-     * used only for the staff-facing "find domains missing from our system"
-     * reconciliation check. Not called anywhere in the normal order/renew/
-     * sync flow, which only ever looks up one already-known domain at a time.
+     * Every domain name the registrar account actually sponsors at the live
+     * registry (EPP, via the bridge's admin endpoint) — not the bridge's own
+     * local DB, which tracks per-user ownership and was repeatedly found out
+     * of sync with the registry (confirmed live: 242 at the registry vs. 67
+     * in the bridge's DB at one point). Not part of RegistrarDriver (no
+     * other driver supports it); used only for the staff-facing "find
+     * domains missing from our system" reconciliation check. Only names
+     * come back — call info() per missing name for full details.
      */
     public function listAll(): array
     {
-        $all = [];
-        $path = '/api/domains/';
-        $query = [];
-        // Guards against this ever looping again (it genuinely did, live:
-        // 120k+ identical requests in minutes before a stuck worker was
-        // killed by hand) — real cause was call() losing the page number
-        // (see below), but a repeat-path check + hard page cap stay as a
-        // backstop regardless of what causes a future "next" to stick.
-        $seenKeys = [];
-        $maxPages = 500;
-        $pages = 0;
-        while ($path) {
-            $key = $path . '?' . http_build_query($query);
-            if (isset($seenKeys[$key]) || ++$pages > $maxPages) {
-                throw new RegistrarApiException('listAll', 'Registry pagination did not terminate — the bridge kept returning a page already fetched.');
-            }
-            $seenKeys[$key] = true;
+        $json = $this->call('get', '/api/admin/registry/domains/');
 
-            // Seen transiently fail on an otherwise-fine page under load;
-            // one retry clears it rather than losing the rest of the list.
-            // $path must stay a bare path (no "?..."): call() appends
-            // $query itself via Guzzle's query option, which REPLACES
-            // (doesn't merge with) any query string already in the URL —
-            // baking "?page=2" into $path here silently dropped it,
-            // making every page after the first re-fetch page 1 forever.
-            try {
-                $json = $this->call('get', $path, $query);
-            } catch (RegistrarApiException $e) {
-                $json = $this->call('get', $path, $query);
-            }
-            $all = array_merge($all, $json['results'] ?? []);
-            $next = $json['next'] ?? null;
-            if (!$next) {
-                break;
-            }
-            $parsed = parse_url($next);
-            $path = $parsed['path'] ?? '/api/domains/';
-            parse_str($parsed['query'] ?? '', $query);
-        }
-
-        return $all;
+        return array_map(fn ($name) => ['name' => $name], $json['domains'] ?? []);
     }
 
     public function credit(): array

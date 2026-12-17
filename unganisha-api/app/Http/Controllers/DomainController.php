@@ -634,13 +634,25 @@ class DomainController extends Controller
             ->whereNotIn('status', ['cancelled', 'transferred_out'])
             ->pluck('name')->map(fn ($n) => strtolower($n))->flip();
 
-        $missing = $registry->reject(fn ($r, $name) => $known->has($name))->values()->map(fn ($r) => [
-            'name'          => $r['name'],
-            'status'        => $r['status'],
-            'registered_at' => $r['registered_at'] ?? null,
-            'expires_at'    => $r['expires_at'] ?? null,
-            'nsset_id'      => $r['nsset_id'] ?? null,
-        ]);
+        // listAll() only returns names (it reads the live registry via EPP,
+        // which has no per-domain detail in that one call) — fetch full
+        // info() per missing name. Cheap: normally a handful, never all 242.
+        $missing = $registry->reject(fn ($r, $name) => $known->has($name))->values()->map(function ($r) use ($driver) {
+            try {
+                $info = $driver->info($r['name']);
+            } catch (\Throwable $e) {
+                return ['name' => $r['name'], 'status' => null, 'registered_at' => null, 'expires_at' => null, 'nsset_id' => null];
+            }
+            $expires = substr((string) ($info['ex_date'] ?? ''), 0, 10) ?: null;
+
+            return [
+                'name'          => $r['name'],
+                'status'        => $expires && \Carbon\Carbon::parse($expires)->isPast() ? 'expired' : 'active',
+                'registered_at' => substr((string) ($info['cr_date'] ?? ''), 0, 10) ?: null,
+                'expires_at'    => $expires,
+                'nsset_id'      => $info['nsset'] ?? null,
+            ];
+        });
 
         return response()->json(['data' => $missing, 'total_at_registry' => $registry->count()]);
     }
