@@ -28,4 +28,14 @@ class LinodeResource extends Model
     {
         return $this->belongsTo(Client::class);
     }
+
+    public function domain()
+    {
+        return $this->belongsTo(Domain::class);
+    }
+
+    public function clientSubscription()
+    {
+        return $this->belongsTo(ClientSubscription::class);
+    }
 }

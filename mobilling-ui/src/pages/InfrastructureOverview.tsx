@@ -1,0 +1,132 @@
+import { useState } from 'react';
+import {
+  Title, Stack, Group, Table, Badge, Text, Paper, Select, TextInput, Loader, Center, Pagination, Anchor,
+} from '@mantine/core';
+import { useQuery } from '@tanstack/react-query';
+import { IconSearch, IconExternalLink } from '@tabler/icons-react';
+import { useNavigate } from 'react-router-dom';
+import dayjs from 'dayjs';
+import { getInfrastructureOverview } from '../api/infrastructure';
+
+function ExpiryText({ date }: { date: string | null | undefined }) {
+  if (!date) return <Text size="xs" c="dimmed">—</Text>;
+  const d = dayjs(date);
+  const daysLeft = d.diff(dayjs(), 'day');
+  const color = daysLeft < 0 ? 'red' : daysLeft <= 30 ? 'orange' : undefined;
+  return <Text size="xs" c={color} fw={color ? 600 : undefined}>{d.format('D MMM YYYY')}</Text>;
+}
+
+const PLATFORM_COLORS: Record<string, string> = { cPanel: 'violet', Linode: 'cyan' };
+
+export default function InfrastructureOverview() {
+  const navigate = useNavigate();
+  const [platformFilter, setPlatformFilter] = useState('');
+  const [domainTrackedFilter, setDomainTrackedFilter] = useState('');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+
+  const params: Record<string, string> = { page: String(page), per_page: '50' };
+  if (platformFilter) params.platform = platformFilter;
+  if (domainTrackedFilter) params.domain_tracked = domainTrackedFilter;
+  if (search) params.search = search;
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['infrastructure-overview', params],
+    queryFn: () => getInfrastructureOverview(params),
+  });
+
+  const overview = data?.data?.data;
+  const rows = overview?.data ?? [];
+  const lastPage = overview?.last_page ?? 1;
+
+  return (
+    <Stack gap="md">
+      <Group justify="space-between">
+        <Title order={3}>All Infrastructure</Title>
+        {overview && (
+          <Text size="sm" c="dimmed">
+            {overview.cpanel_count} cPanel · {overview.linode_count} Linode
+          </Text>
+        )}
+      </Group>
+
+      <Group gap="xs">
+        <TextInput
+          size="xs" placeholder="Search domain/label or client…" leftSection={<IconSearch size={13} />}
+          value={search} onChange={(e) => { setSearch(e.currentTarget.value); setPage(1); }}
+          w={240}
+        />
+        <Select
+          size="xs" placeholder="Platform: All" clearable w={150}
+          value={platformFilter || null} onChange={(v) => { setPlatformFilter(v ?? ''); setPage(1); }}
+          data={[
+            { value: 'cPanel', label: 'cPanel only' },
+            { value: 'Linode', label: 'Linode only' },
+          ]}
+        />
+        <Select
+          size="xs" placeholder="Domain: All" clearable w={190}
+          value={domainTrackedFilter || null} onChange={(v) => { setDomainTrackedFilter(v ?? ''); setPage(1); }}
+          data={[
+            { value: 'with', label: 'Has one of our domains' },
+            { value: 'without', label: "Domain isn't ours (hosting only)" },
+          ]}
+        />
+      </Group>
+
+      <Paper withBorder radius="md">
+        {isLoading ? (
+          <Center p="xl"><Loader size="sm" /></Center>
+        ) : (
+          <Table.ScrollContainer minWidth={800}>
+            <Table striped highlightOnHover verticalSpacing="xs">
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>Platform</Table.Th>
+                  <Table.Th>Domain / Label</Table.Th>
+                  <Table.Th>Client</Table.Th>
+                  <Table.Th>Plan</Table.Th>
+                  <Table.Th>Status</Table.Th>
+                  <Table.Th>Expires</Table.Th>
+                  <Table.Th>Our domain?</Table.Th>
+                  <Table.Th></Table.Th>
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {rows.map((r) => (
+                  <Table.Tr key={`${r.platform}-${r.id}`}>
+                    <Table.Td>
+                      <Badge size="sm" variant="light" color={PLATFORM_COLORS[r.platform] ?? 'gray'}>{r.platform}</Badge>
+                    </Table.Td>
+                    <Table.Td><Text size="sm" fw={500}>{r.label}</Text></Table.Td>
+                    <Table.Td><Text size="sm">{r.client ?? '—'}</Text></Table.Td>
+                    <Table.Td><Text size="xs" c="dimmed">{r.plan ?? '—'}</Text></Table.Td>
+                    <Table.Td><Badge size="sm" variant="light">{r.status}</Badge></Table.Td>
+                    <Table.Td><ExpiryText date={r.expires_at} /></Table.Td>
+                    <Table.Td>
+                      {r.domain_tracked ? (
+                        <Badge size="xs" variant="light" color="teal">Yes</Badge>
+                      ) : (
+                        <Badge size="xs" variant="light" color="gray">Not ours</Badge>
+                      )}
+                    </Table.Td>
+                    <Table.Td>
+                      <Anchor size="xs" onClick={() => navigate(r.link)}>
+                        Open <IconExternalLink size={11} style={{ verticalAlign: 'middle' }} />
+                      </Anchor>
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+                {rows.length === 0 && (
+                  <Table.Tr><Table.Td colSpan={8}><Center p="md"><Text c="dimmed" size="sm">No results</Text></Center></Table.Td></Table.Tr>
+                )}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+        )}
+      </Paper>
+
+      {lastPage > 1 && <Pagination value={page} onChange={setPage} total={lastPage} size="sm" />}
+    </Stack>
+  );
+}

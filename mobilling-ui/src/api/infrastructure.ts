@@ -1,0 +1,27 @@
+import api from './axios';
+
+export interface InfrastructureRow {
+  id: string;
+  platform: 'cPanel' | 'Linode';
+  label: string;
+  client: string | null;
+  client_id: string | null;
+  plan: string | null;
+  status: string;
+  expires_at: string | null;
+  domain_tracked: boolean;
+  link: string;
+}
+
+export interface InfrastructureOverview {
+  data: InfrastructureRow[];
+  current_page: number;
+  last_page: number;
+  total: number;
+  cpanel_count: number;
+  linode_count: number;
+}
+
+export const getInfrastructureOverview = (params: {
+  page?: number; per_page?: number; platform?: string; domain_tracked?: string; status?: string; search?: string;
+}) => api.get<{ data: InfrastructureOverview }>('/infrastructure-overview', { params });

@@ -102,6 +102,7 @@ const HostingPackages = lazy(() => import('./pages/HostingPackages'));
 const ServerHealth = lazy(() => import('./pages/ServerHealth'));
 const DnsZone = lazy(() => import('./pages/DnsZone'));
 const Linode = lazy(() => import('./pages/Linode'));
+const InfrastructureOverview = lazy(() => import('./pages/InfrastructureOverview'));
 const CronJobs = lazy(() => import('./pages/CronJobs'));
 const PhpVersions = lazy(() => import('./pages/PhpVersions'));
 const FtpAccounts = lazy(() => import('./pages/FtpAccounts'));
@@ -359,6 +360,7 @@ export default function App() {
                   <Route path="/hosting/health" element={<ServerHealth />} />
                   <Route path="/hosting/dns-zone" element={<DnsZone />} />
                   <Route path="/linode" element={<Linode />} />
+                  <Route path="/infrastructure" element={<InfrastructureOverview />} />
                   <Route path="/hosting/cron-jobs" element={<CronJobs />} />
                   <Route path="/hosting/php-versions" element={<PhpVersions />} />
                   <Route path="/hosting/ftp-accounts" element={<FtpAccounts />} />

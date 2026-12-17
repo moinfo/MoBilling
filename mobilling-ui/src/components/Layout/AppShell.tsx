@@ -131,6 +131,7 @@ export default function AppLayout() {
     { label: 'Domains — Activity Log', path: '/domains/activity', group: 'Web Services', visible: can('menu.domains') },
     { label: 'Domains', path: '/domains', group: 'Web Services', visible: can('menu.domains') },
     { label: 'Linode (Servers & DNS)', path: '/linode', group: 'Web Services', visible: can('menu.linode') },
+    { label: 'All Infrastructure (cPanel + Linode)', path: '/infrastructure', group: 'Web Services', visible: canAny(['menu.hosting', 'menu.linode']) },
     { label: 'Support Tickets', path: '/tickets', group: 'Support', visible: can('menu.tickets') },
     { label: 'Canned Replies', path: '/canned-replies', group: 'Support', visible: can('menu.tickets') },
     { label: 'Knowledgebase', path: '/knowledgebase', group: 'Support', visible: can('menu.announcements') },
@@ -412,6 +413,10 @@ export default function AppLayout() {
               {can('menu.linode') && (
                 <NavLink label="Linode" leftSection={<IconServer size={16} />}
                   active={isActive('/linode')} onClick={() => navigateAndClose('/linode')} />
+              )}
+              {canAny(['menu.hosting', 'menu.linode']) && (
+                <NavLink label="All Infrastructure (cPanel + Linode)" leftSection={<IconDeviceLaptop size={16} />}
+                  active={isActive('/infrastructure')} onClick={() => navigateAndClose('/infrastructure')} />
               )}
             </NavLink>
           )}

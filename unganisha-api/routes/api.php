@@ -745,6 +745,7 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'tenant'])->group(function ()
         Route::put('/servers/{server}/packages/{package}', [\App\Http\Controllers\ServerController::class, 'updatePackage']);
         Route::delete('/servers/{server}/packages/{package}', [\App\Http\Controllers\ServerController::class, 'destroyPackage']);
     });
+    Route::middleware('permission:hosting.read,linode.read')->get('/infrastructure-overview', [\App\Http\Controllers\InfrastructureOverviewController::class, 'index']);
     Route::middleware('permission:hosting.read')->get('/hosting-accounts', [\App\Http\Controllers\HostingAccountController::class, 'index']);
     Route::middleware('permission:hosting.read')->get('/hosting-accounts/held', [\App\Http\Controllers\HostingAccountController::class, 'held']);
     Route::middleware('permission:hosting.create')->post('/hosting-accounts/held/{clientSubscription}/retry', [\App\Http\Controllers\HostingAccountController::class, 'retryHeld']);
