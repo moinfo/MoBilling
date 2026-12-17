@@ -51,6 +51,27 @@ class RenewalBundleService
     }
 
     /**
+     * This domain's own email-only subscription, if any, separate from the
+     * web hosting plan above — a client can legitimately have both at once
+     * (confirmed live: sephilsapphire.co.tz pays for "System Web Hosting
+     * Package" AND, separately, "Business Email Starter", TZS 60,000 — the
+     * latter was missing entirely from bundling since every candidate here
+     * used to only ever look at category='Web Hosting').
+     */
+    public function emailPlanSubscription(HostingAccount $hostingAccount): ?ClientSubscription
+    {
+        return ClientSubscription::withoutGlobalScopes()
+            ->whereNull('deleted_at')
+            ->where('tenant_id', $hostingAccount->tenant_id)
+            ->where('label', $hostingAccount->domain)
+            ->where('status', '!=', 'cancelled')
+            ->whereHas('productService', fn ($q) => $q->where('category', 'Business E-mail'))
+            ->with('productService')
+            ->latest('start_date')
+            ->first();
+    }
+
+    /**
      * This domain's own registration subscription, if any — "hosting" for a
      * client is the hosting plan AND the domain together, so the manual
      * invoice action bundles both rather than leaving the domain renewal
@@ -105,6 +126,7 @@ class RenewalBundleService
         // produced a TZS 40,000 preview).
         $candidates = collect([
             $this->hostingPlanSubscription($hostingAccount),
+            $this->emailPlanSubscription($hostingAccount),
             $includeDomain ? $this->domainSubscription($hostingAccount) : null,
         ])->filter()->unique('id')->values()->all();
 
@@ -168,6 +190,7 @@ class RenewalBundleService
     {
         $candidates = collect([
             $this->hostingPlanSubscription($hostingAccount),
+            $this->emailPlanSubscription($hostingAccount),
             $includeDomain ? $this->domainSubscription($hostingAccount) : null,
         ])->filter()->unique('id')->values()->all();
         if (empty($candidates)) {
@@ -284,24 +307,31 @@ class RenewalBundleService
             // live for miracletechgroup.com's "Premier Web Hosting
             // Package": a genuine, overdue-since-March subscription with no
             // HostingAccount row whatsoever). Same eligibility check, found
-            // directly by domain name instead of via a HostingAccount.
-            $sub = ClientSubscription::withoutGlobalScopes()
+            // directly by domain name instead of via a HostingAccount. Both
+            // categories, not just Web Hosting: a client can have an
+            // email-only plan with no separate web hosting at all.
+            $subs = ClientSubscription::withoutGlobalScopes()
                 ->whereNull('deleted_at')
                 ->where('tenant_id', $domain->tenant_id)
                 ->where('label', $domain->name)
                 ->where('status', '!=', 'cancelled')
-                ->whereHas('productService', fn ($q) => $q->where('category', 'Web Hosting'))
+                ->whereHas('productService', fn ($q) => $q->whereIn('category', ['Web Hosting', 'Business E-mail']))
                 ->with('productService')
-                ->latest('start_date')
-                ->first();
-            $billable = ($sub && $this->isBillable($sub, true)) ? [$sub] : [];
+                ->get();
+            $billable = $subs->filter(fn ($sub) => $this->isBillable($sub, true))->values()->all();
         }
 
         if (empty($billable)) {
             return false;
         }
 
-        $recurring->appendSubscriptionToInvoice($document, $billable[0]);
+        // A domain can owe BOTH a web hosting plan and a separate email
+        // plan at once (confirmed live: sephilsapphire.co.tz pays for
+        // "System Web Hosting Package" AND "Business Email Starter") — add
+        // every eligible one, not just the first.
+        foreach ($billable as $sub) {
+            $recurring->appendSubscriptionToInvoice($document, $sub);
+        }
 
         return true;
     }
