@@ -99,7 +99,14 @@ class DomainController extends Controller
     {
         $query = Domain::with(['client:id,name', 'registrarAccount:id,name']);
 
-        if ($request->filled('status')) $query->where('status', $request->status);
+        if ($request->filled('status')) {
+            $query->where('status', $request->status);
+        } else {
+            // Domains the client has given up on (no more renewal) stay out
+            // of the main list by default — they live on their own Archived
+            // Domains page, which asks for status=cancelled explicitly.
+            $query->where('status', '!=', 'cancelled');
+        }
         if ($request->filled('client_id')) $query->where('client_id', $request->client_id);
         if ($request->filled('search')) {
             $query->where('name', 'like', "%{$request->search}%");
@@ -483,7 +490,10 @@ class DomainController extends Controller
         $live   = Domain::whereIn('status', ['active', 'expired']);
 
         return response()->json(['data' => [
-            'total'          => (int) $byStatus->sum(),
+            // Matches index()'s default view (cancelled excluded unless
+            // explicitly filtered for) so the tile and the list it opens
+            // agree on a count.
+            'total'          => (int) ($byStatus->sum() - ($byStatus['cancelled'] ?? 0)),
             'active'         => (int) ($byStatus['active'] ?? 0),
             'pending'        => (int) ($byStatus['pending'] ?? 0),
             'expired'        => (int) ($byStatus['expired'] ?? 0),

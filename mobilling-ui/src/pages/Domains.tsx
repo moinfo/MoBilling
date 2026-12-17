@@ -86,7 +86,7 @@ const INVOICE_STATUS_COLOR: Record<string, string> = {
   draft: 'gray', sent: 'blue', overdue: 'orange', partial: 'yellow', paid: 'green', cancelled: 'red',
 };
 
-export default function Domains() {
+export default function Domains({ archiveMode = false }: { archiveMode?: boolean } = {}) {
   const { can } = usePermissions();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -94,7 +94,7 @@ export default function Domains() {
   const [syncingHostingId, setSyncingHostingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState(archiveMode ? 'cancelled' : '');
   const [expiringOnly, setExpiringOnly] = useState(false);
   const [oursFilter, setOursFilter] = useState<'' | '1' | '0'>('');
   const [search, setSearch] = useState('');
@@ -281,7 +281,7 @@ export default function Domains() {
       <Group justify="space-between">
         <Group gap="xs">
           <IconWorldWww size={22} />
-          <Title order={2}>Domains</Title>
+          <Title order={2}>{archiveMode ? 'Archived Domains' : 'Domains'}</Title>
         </Group>
         <Group gap="xs">
           {can('domains.settings') && (
@@ -320,6 +320,7 @@ export default function Domains() {
         </Group>
       </Group>
 
+      {!archiveMode && (
       <SimpleGrid cols={{ base: 2, sm: 3, lg: 4 }} spacing="sm">
         <DomainStatCard icon={<IconWorld size={20} />} color="blue" label="Total Domains"
           value={stats?.total ?? '—'} active={!statusFilter && !expiringOnly && !oursFilter}
@@ -349,8 +350,9 @@ export default function Domains() {
           value={stats?.overdue_no_invoice ?? '—'} active={invoiceFilter === 'overdue'}
           onClick={() => { setInvoiceFilter(invoiceFilter === 'overdue' ? '' : 'overdue'); setStatusFilter(''); setExpiringOnly(false); setPage(1); }} />
       </SimpleGrid>
+      )}
 
-      {(can('domains.settings') || can('domains.create')) && (stats?.registrar_summary?.unlinked_non_tz ?? 0) > 0 && (
+      {!archiveMode && (can('domains.settings') || can('domains.create')) && (stats?.registrar_summary?.unlinked_non_tz ?? 0) > 0 && (
         <Alert color="yellow" variant="light" p="xs" icon={<IconAlertTriangle size={16} />}>
           <Group justify="space-between" gap="xs">
             <Text size="sm">

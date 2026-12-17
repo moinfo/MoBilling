@@ -129,6 +129,7 @@ export default function AppLayout() {
     { label: 'Hosting — FTP Accounts', path: '/hosting/ftp-accounts', group: 'Web Services', visible: can('menu.hosting') },
     { label: 'Domains — SSL Certificates Expiry', path: '/domains/ssl-expiry', group: 'Web Services', visible: can('menu.domains') },
     { label: 'Domains — Activity Log', path: '/domains/activity', group: 'Web Services', visible: can('menu.domains') },
+    { label: 'Archived Domains', path: '/domains/archive', group: 'Web Services', visible: can('menu.domains') },
     { label: 'Domains', path: '/domains', group: 'Web Services', visible: can('menu.domains') },
     { label: 'Linode (Servers & DNS)', path: '/linode', group: 'Web Services', visible: can('menu.linode') },
     { label: 'All Infrastructure (cPanel + Linode)', path: '/infrastructure', group: 'Web Services', visible: can('menu.infrastructure') },
@@ -404,6 +405,8 @@ export default function AppLayout() {
                   defaultOpened={location.pathname.startsWith('/domains')}>
                   <NavLink label="All Domains" active={isActive('/domains')}
                     onClick={() => navigateAndClose('/domains')} />
+                  <NavLink label="Archived Domains" active={isActive('/domains/archive')}
+                    onClick={() => navigateAndClose('/domains/archive')} />
                   <NavLink label="SSL Certificates Expiry" active={location.pathname === '/domains/ssl-expiry'}
                     onClick={() => navigateAndClose('/domains/ssl-expiry')} />
                   <NavLink label="Activity Log" active={location.pathname === '/domains/activity'}
