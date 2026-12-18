@@ -340,6 +340,37 @@ class DomainController extends Controller
             $d->setAttribute('linode_cpanel_conflict', $d->cpanel_status !== null && $linodeDomainIds->contains($d->id));
         });
 
+        // Everything the client is actually billed for this domain overall —
+        // the domain's own registration plus whatever hosting/email plan(s)
+        // are tracked alongside it — same price-resolution rule and grouping
+        // convention as InfrastructureOverviewController's total_charge, so
+        // the two pages always agree on what a domain costs.
+        $allBillingSubs = $clientIds->isEmpty() ? collect() : \App\Models\ClientSubscription::withoutGlobalScopes()
+            ->whereNull('deleted_at')
+            ->whereIn('client_id', $clientIds)
+            ->whereIn('label', $names)
+            ->whereNotIn('status', ['cancelled'])
+            ->with('productService:id,category,price')
+            ->get(['id', 'label', 'client_id', 'product_service_id', 'status', 'quantity', 'recurring_amount', 'metadata']);
+        $chargeByKey = $allBillingSubs
+            ->groupBy(fn ($s) => strtolower((string) $s->label) . '|' . $s->client_id)
+            ->map(function ($group) {
+                $lines = $group->map(function ($s) {
+                    $hasOverride = is_array($s->metadata ?? null) && !empty($s->metadata['price_override']) && $s->recurring_amount !== null;
+                    $unitPrice = $hasOverride ? (float) $s->recurring_amount : (float) ($s->productService->price ?? 0);
+                    return ['category' => $s->productService->category ?? 'Other', 'amount' => $s->quantity * $unitPrice];
+                });
+                return [
+                    'total'     => $lines->sum('amount'),
+                    'breakdown' => $lines->map(fn ($l) => $l['category'] . ': ' . number_format($l['amount'])),
+                ];
+            });
+        $page->getCollection()->each(function ($d) use ($chargeByKey) {
+            $charge = $chargeByKey->get(strtolower($d->name) . '|' . $d->client_id);
+            $d->setAttribute('total_charge', $charge['total'] ?? null);
+            $d->setAttribute('charge_breakdown', $charge ? $charge['breakdown']->implode(', ') : null);
+        });
+
         return response()->json(['data' => $page]);
     }
 

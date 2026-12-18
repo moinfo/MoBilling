@@ -676,6 +676,7 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
                   <Table.Th>Expires</Table.Th>
                   <Table.Th>Auto-renew</Table.Th>
                   <Table.Th>Invoice</Table.Th>
+                  <Table.Th>Total Charged</Table.Th>
                   <Table.Th>Status</Table.Th>
                   <Table.Th></Table.Th>
                 </Table.Tr>
@@ -880,6 +881,13 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
                             </Tooltip>
                           )}
                         </Group>
+                      </Table.Td>
+                      <Table.Td>
+                        {d.total_charge != null ? (
+                          <Tooltip label={d.charge_breakdown ?? ''}>
+                            <Text size="sm" fw={500}>{formatCurrency(d.total_charge)}</Text>
+                          </Tooltip>
+                        ) : <Text size="sm" c="dimmed">—</Text>}
                       </Table.Td>
                       <Table.Td>
                         {d.meta?.wallet_hold ? (

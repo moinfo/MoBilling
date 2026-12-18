@@ -42,6 +42,10 @@ export interface DomainRecord {
   cpanel_account_id: string | null;
   /** This domain is tracked as living on a Linode instance yet still has a cPanel account too — almost always stale and should be terminated in WHM. */
   linode_cpanel_conflict: boolean;
+  /** Everything the client is billed for this domain overall — its own registration plus any tracked hosting/email plan(s). */
+  total_charge: number | null;
+  /** e.g. "Domain: 20,000, Web Hosting: 250,000" — what total_charge is made up of. */
+  charge_breakdown: string | null;
 }
 
 export interface RegistrarView {
