@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import {
   Title, Group, Button, TextInput, Pagination, Drawer,
   SegmentedControl, Modal, Stack, Text, Radio, Chip,
+  Paper, ThemeIcon, SimpleGrid,
 } from '@mantine/core';
 import { DateInput } from '@mantine/dates';
 import { useDisclosure, useDebouncedValue } from '@mantine/hooks';
@@ -9,9 +10,12 @@ import dayjs from 'dayjs';
 import { modals } from '@mantine/modals';
 import { notifications } from '@mantine/notifications';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { IconPlus, IconSearch, IconBell, IconMail, IconMessage, IconSend, IconFileSymlink } from '@tabler/icons-react';
+import {
+  IconPlus, IconSearch, IconBell, IconMail, IconMessage, IconSend, IconFileSymlink,
+  IconFileDescription, IconClockExclamation, IconAlertTriangle, IconCircleCheck,
+} from '@tabler/icons-react';
 import { useSearchParams } from 'react-router-dom';
-import { getDocuments, getDocument, createDocument, updateDocument, deleteDocument, cancelDocument, uncancelDocument, remindUnpaid, mergeInvoices, submitForApproval, approveDocument, rejectDocument, updateDocumentDueDate, returnDocumentToDraft, Document, DocumentFormData } from '../../api/documents';
+import { getDocuments, getDocument, getDocumentStats, createDocument, updateDocument, deleteDocument, cancelDocument, uncancelDocument, remindUnpaid, mergeInvoices, submitForApproval, approveDocument, rejectDocument, updateDocumentDueDate, returnDocumentToDraft, Document, DocumentFormData } from '../../api/documents';
 import { getClients, Client } from '../../api/clients';
 import { getProductServices, ProductService } from '../../api/productServices';
 import { getFollowupSummary, FollowupSummary } from '../../api/followups';
@@ -106,6 +110,13 @@ export default function DocumentListPage({ type, title }: Props) {
       followup: isInvoice && followupOverdueOnly ? 'overdue' : undefined,
     }),
   });
+
+  const { data: statsData } = useQuery({
+    queryKey: ['document-stats', type, dateFrom, dateTo],
+    queryFn: () => getDocumentStats({ type, date_from: dateFrom || undefined, date_to: dateTo || undefined }),
+    enabled: isInvoice,
+  });
+  const stats = statsData?.data?.data;
 
   const { data: clientsData } = useQuery({
     queryKey: ['clients-all'],
@@ -431,6 +442,19 @@ export default function DocumentListPage({ type, title }: Props) {
         )}
       </Group>
 
+      {isInvoice && stats && (
+        <SimpleGrid cols={{ base: 2, sm: 4 }} mb="md">
+          <StatCard icon={<IconFileDescription size={20} />} color="gray" label="Draft" value={formatCurrency(stats.draft)}
+            active={statusFilter === 'draft'} onClick={() => { setStatusFilter((s) => (s === 'draft' ? 'all' : 'draft')); setPage(1); }} />
+          <StatCard icon={<IconClockExclamation size={20} />} color="blue" label="Unpaid" value={formatCurrency(stats.unpaid)}
+            active={statusFilter === 'unpaid'} onClick={() => { setStatusFilter((s) => (s === 'unpaid' ? 'all' : 'unpaid')); setPage(1); }} />
+          <StatCard icon={<IconAlertTriangle size={20} />} color="red" label="Overdue" value={formatCurrency(stats.overdue)}
+            active={statusFilter === 'overdue'} onClick={() => { setStatusFilter((s) => (s === 'overdue' ? 'all' : 'overdue')); setPage(1); }} />
+          <StatCard icon={<IconCircleCheck size={20} />} color="teal" label="Paid" value={formatCurrency(stats.paid)}
+            active={statusFilter === 'paid'} onClick={() => { setStatusFilter((s) => (s === 'paid' ? 'all' : 'paid')); setPage(1); }} />
+        </SimpleGrid>
+      )}
+
       <Group mb="md" justify="space-between" wrap="wrap">
         <Group gap="sm" wrap="wrap">
           <TextInput
@@ -684,5 +708,27 @@ export default function DocumentListPage({ type, title }: Props) {
         />
       )}
     </>
+  );
+}
+
+function StatCard({ icon, color, label, value, active, onClick }: {
+  icon: React.ReactNode; color: string; label: string; value: number | string;
+  active?: boolean; onClick?: () => void;
+}) {
+  return (
+    <Paper withBorder radius="md" p="sm"
+      style={{
+        cursor: onClick ? 'pointer' : undefined,
+        borderColor: active ? `var(--mantine-color-${color}-6)` : undefined,
+      }}
+      onClick={onClick}>
+      <Group gap="sm" wrap="nowrap">
+        <ThemeIcon variant={active ? 'filled' : 'light'} color={color} size={38} radius="md">{icon}</ThemeIcon>
+        <div style={{ minWidth: 0 }}>
+          <Text size="lg" fw={700} lh={1.2} truncate>{value}</Text>
+          <Text size="xs" c="dimmed" truncate>{label}</Text>
+        </div>
+      </Group>
+    </Paper>
   );
 }

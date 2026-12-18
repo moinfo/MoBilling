@@ -102,6 +102,10 @@ export interface DocumentFormData {
 export const getDocuments = (params?: { type?: string; search?: string; page?: number; status?: string; per_page?: number; date_from?: string; date_to?: string; client_id?: string; followup?: 'overdue' }) =>
   api.get('/documents', { params });
 
+export interface DocumentStats { draft: number; unpaid: number; overdue: number; paid: number }
+export const getDocumentStats = (params?: { type?: string; date_from?: string; date_to?: string }) =>
+  api.get<{ data: DocumentStats }>('/documents-stats', { params });
+
 export const getDocument = (id: string) =>
   api.get<{ data: Document }>(`/documents/${id}`);
 

@@ -19,6 +19,29 @@ use Illuminate\Support\Facades\Log;
 
 class DocumentController extends Controller
 {
+    /**
+     * Money totals for the 4 statuses the Invoices page's own status
+     * filter already distinguishes (draft/unpaid/overdue/paid) — same
+     * type + date_from/date_to scope as index(), so the cards always
+     * match whatever range is currently showing. "Unpaid" and "overdue"
+     * deliberately overlap (overdue is a subset) — the same convention
+     * the page's own "Unpaid" filter and Remind-All button already use.
+     */
+    public function stats(Request $request)
+    {
+        $base = fn () => Document::query()
+            ->when($request->filled('type'), fn ($q) => $q->where('type', $request->type))
+            ->when($request->filled('date_from'), fn ($q) => $q->where('date', '>=', $request->date_from))
+            ->when($request->filled('date_to'), fn ($q) => $q->where('date', '<=', $request->date_to));
+
+        return response()->json(['data' => [
+            'draft'   => (float) $base()->where('status', 'draft')->sum('total'),
+            'unpaid'  => (float) $base()->whereIn('status', ['sent', 'overdue', 'partial'])->sum('total'),
+            'overdue' => (float) $base()->where('status', 'overdue')->sum('total'),
+            'paid'    => (float) $base()->where('status', 'paid')->sum('total'),
+        ]]);
+    }
+
     public function index(Request $request)
     {
         $query = Document::with(['client', 'items:id,document_id,description', 'collectionReviewedBy:id,name']);
