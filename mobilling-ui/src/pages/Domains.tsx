@@ -685,6 +685,11 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
                               />
                             </Tooltip>
                           )}
+                          {d.linode_cpanel_conflict && (
+                            <Tooltip label="Also tracked on a Linode instance — this cPanel account is likely stale and should be terminated in WHM">
+                              <IconAlertTriangle size={15} color="var(--mantine-color-red-6)" />
+                            </Tooltip>
+                          )}
                           {isOurs && (
                             <Tooltip label={`Registry-confirmed on ${sponsor}`}>
                               <IconShieldCheck size={15} color="var(--mantine-color-teal-6)" />

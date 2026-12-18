@@ -312,6 +312,19 @@ class DomainController extends Controller
             $d->setAttribute('cpanel_status', $account?->status);
         });
 
+        // Flags a real conflict: the domain is tracked as living on a Linode
+        // instance (linode_resources.domain_id) yet still has a cPanel
+        // account too — almost always a stale WHM account that should have
+        // been terminated when the client moved to Linode (confirmed live:
+        // leruma.co.tz and 5 sibling domains under the same client).
+        $domainIds = $page->getCollection()->pluck('id');
+        $linodeDomainIds = \App\Models\LinodeResource::whereIn('domain_id', $domainIds)
+            ->where('status', '!=', 'terminated')
+            ->pluck('domain_id')->unique();
+        $page->getCollection()->each(function ($d) use ($linodeDomainIds) {
+            $d->setAttribute('linode_cpanel_conflict', $d->cpanel_status !== null && $linodeDomainIds->contains($d->id));
+        });
+
         return response()->json(['data' => $page]);
     }
 
