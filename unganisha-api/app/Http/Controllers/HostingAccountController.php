@@ -1004,6 +1004,20 @@ class HostingAccountController extends Controller
         ], 201);
     }
 
+    /** Counts per status for the dashboard cards on the Hosting Accounts page. */
+    public function stats()
+    {
+        $counts = HostingAccount::selectRaw('status, COUNT(*) as c')->groupBy('status')->pluck('c', 'status');
+
+        return response()->json(['data' => [
+            'pending'    => $counts->get('pending', 0),
+            'active'     => $counts->get('active', 0),
+            'suspended'  => $counts->get('suspended', 0),
+            'failed'     => $counts->get('failed', 0),
+            'terminated' => $counts->get('terminated', 0),
+        ]]);
+    }
+
     public function index(Request $request)
     {
         $query = HostingAccount::with(['server:id,name,hostname', 'subscription.client:id,name']);

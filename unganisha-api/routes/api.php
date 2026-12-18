@@ -749,6 +749,7 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'tenant'])->group(function ()
     Route::middleware('permission:hosting.read,linode.read')->get('/infrastructure-overview', [\App\Http\Controllers\InfrastructureOverviewController::class, 'index']);
     Route::middleware('permission:client_subscriptions.delete')->post('/infrastructure-overview/fix-duplicate-billing', [\App\Http\Controllers\InfrastructureOverviewController::class, 'fixDuplicateBilling']);
     Route::middleware('permission:hosting.read')->get('/hosting-accounts', [\App\Http\Controllers\HostingAccountController::class, 'index']);
+    Route::middleware('permission:hosting.read')->get('/hosting-accounts-stats', [\App\Http\Controllers\HostingAccountController::class, 'stats']);
     Route::middleware('permission:hosting.read')->get('/hosting-accounts/held', [\App\Http\Controllers\HostingAccountController::class, 'held']);
     Route::middleware('permission:hosting.create')->post('/hosting-accounts/held/{clientSubscription}/retry', [\App\Http\Controllers\HostingAccountController::class, 'retryHeld']);
     Route::middleware('permission:hosting.read')->get('/hosting-accounts/discover', [\App\Http\Controllers\HostingAccountController::class, 'discover']);

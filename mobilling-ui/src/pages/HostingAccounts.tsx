@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   Title, Stack, Group, Table, Badge, ActionIcon, Tooltip, Text, Paper,
   Select, TextInput, Loader, Center, Drawer, Modal, Button, Pagination, Code, Anchor, Alert, Divider,
+  ThemeIcon, SimpleGrid,
 } from '@mantine/core';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { notifications } from '@mantine/notifications';
@@ -9,12 +10,13 @@ import {
   IconSearch, IconExternalLink, IconPlayerPause, IconPlayerPlay,
   IconTrash, IconPackage, IconHistory, IconWorld, IconReceipt2, IconAlertTriangle, IconRefresh, IconWallet,
   IconEraser, IconRosetteDiscountCheckFilled, IconRosetteDiscountCheck,
+  IconHourglass, IconCircleCheck, IconX, IconBan,
 } from '@tabler/icons-react';
 import {
   getHostingAccounts, getHostingLogs, suspendHosting, unsuspendHosting, retryHosting,
   terminateHosting, cancelDeadHostingRecord, changeHostingPackage, getHostingSso, getServerPackages,
   getHostingInvoicePreview, generateHostingInvoice,
-  getHeldHostingSubscriptions, retryHeldHostingSubscription,
+  getHeldHostingSubscriptions, retryHeldHostingSubscription, getHostingAccountStats,
   HostingAccount, ProvisioningLog, HOSTING_STATUS_COLORS,
 } from '../api/hosting';
 import { toggleDomainVerified } from '../api/domains';
@@ -193,6 +195,12 @@ export default function HostingAccounts() {
   });
   const held = heldData?.data?.data ?? [];
 
+  const { data: statsData } = useQuery({
+    queryKey: ['hosting-accounts-stats'],
+    queryFn: getHostingAccountStats,
+  });
+  const stats = statsData?.data?.data;
+
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['hosting-accounts'] });
     qc.invalidateQueries({ queryKey: ['hosting-accounts-held'] });
@@ -260,6 +268,21 @@ export default function HostingAccounts() {
           <Title order={2}>Hosting Accounts</Title>
         </Group>
       </Group>
+
+      {stats && (
+        <SimpleGrid cols={{ base: 2, sm: 5 }}>
+          <HostingStatCard icon={<IconHourglass size={20} />} color="yellow" label="Pending" value={stats.pending}
+            active={statusFilter === 'pending'} onClick={() => { setStatusFilter((s) => (s === 'pending' ? '' : 'pending')); setPage(1); }} />
+          <HostingStatCard icon={<IconCircleCheck size={20} />} color="teal" label="Active" value={stats.active}
+            active={statusFilter === 'active'} onClick={() => { setStatusFilter((s) => (s === 'active' ? '' : 'active')); setPage(1); }} />
+          <HostingStatCard icon={<IconPlayerPause size={20} />} color="orange" label="Suspended" value={stats.suspended}
+            active={statusFilter === 'suspended'} onClick={() => { setStatusFilter((s) => (s === 'suspended' ? '' : 'suspended')); setPage(1); }} />
+          <HostingStatCard icon={<IconX size={20} />} color="red" label="Failed" value={stats.failed}
+            active={statusFilter === 'failed'} onClick={() => { setStatusFilter((s) => (s === 'failed' ? '' : 'failed')); setPage(1); }} />
+          <HostingStatCard icon={<IconBan size={20} />} color="gray" label="Terminated" value={stats.terminated}
+            active={statusFilter === 'terminated'} onClick={() => { setStatusFilter((s) => (s === 'terminated' ? '' : 'terminated')); setPage(1); }} />
+        </SimpleGrid>
+      )}
 
       {held.length > 0 && (
         <Alert color="yellow" icon={<IconWallet size={18} />} title="Held — waiting on wallet balance">
@@ -646,5 +669,27 @@ function LogsList({ accountId }: { accountId: string }) {
         </Paper>
       ))}
     </Stack>
+  );
+}
+
+function HostingStatCard({ icon, color, label, value, active, onClick }: {
+  icon: React.ReactNode; color: string; label: string; value: number | string;
+  active?: boolean; onClick?: () => void;
+}) {
+  return (
+    <Paper withBorder radius="md" p="sm"
+      style={{
+        cursor: onClick ? 'pointer' : undefined,
+        borderColor: active ? `var(--mantine-color-${color}-6)` : undefined,
+      }}
+      onClick={onClick}>
+      <Group gap="sm" wrap="nowrap">
+        <ThemeIcon variant={active ? 'filled' : 'light'} color={color} size={38} radius="md">{icon}</ThemeIcon>
+        <div style={{ minWidth: 0 }}>
+          <Text size="lg" fw={700} lh={1.2} truncate>{value}</Text>
+          <Text size="xs" c="dimmed" truncate>{label}</Text>
+        </div>
+      </Group>
+    </Paper>
   );
 }
