@@ -667,6 +667,18 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
                               </ActionIcon>
                             </Tooltip>
                           ) : null}
+                          {d.cpanel_status && (
+                            <Tooltip label={`Has a real cPanel account — ${d.cpanel_status}`}>
+                              <IconServer
+                                size={15}
+                                color={
+                                  d.cpanel_status === 'active' ? 'var(--mantine-color-teal-6)'
+                                    : d.cpanel_status === 'suspended' ? 'var(--mantine-color-orange-6)'
+                                      : 'var(--mantine-color-gray-5)'
+                                }
+                              />
+                            </Tooltip>
+                          )}
                           {isOurs && (
                             <Tooltip label={`Registry-confirmed on ${sponsor}`}>
                               <IconShieldCheck size={15} color="var(--mantine-color-teal-6)" />

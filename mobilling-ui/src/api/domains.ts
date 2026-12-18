@@ -36,6 +36,8 @@ export interface DomainRecord {
   /** Staff has manually reviewed this domain + its hosting and confirmed it's correct. */
   verified_at: string | null;
   verified_by: string | null;
+  /** Status of the real cPanel account provisioned for this domain, if one exists at all. */
+  cpanel_status: 'pending' | 'active' | 'suspended' | 'terminated' | 'failed' | null;
 }
 
 export interface RegistrarView {

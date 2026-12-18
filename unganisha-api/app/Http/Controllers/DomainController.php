@@ -299,6 +299,19 @@ class DomainController extends Controller
             $d->setAttribute('invoices', $invoices->unique('id')->values()->all());
         });
 
+        // Whether a real cPanel account actually exists for this domain —
+        // separate from the billing-side hosting_plan/hosting_plans above,
+        // which only reflect what's tracked for invoicing, not whether the
+        // server-side account itself was ever provisioned.
+        $cpanelAccounts = \App\Models\HostingAccount::withoutGlobalScopes()
+            ->whereIn('domain', $names)
+            ->get(['domain', 'status'])
+            ->keyBy(fn ($a) => strtolower($a->domain));
+        $page->getCollection()->each(function ($d) use ($cpanelAccounts) {
+            $account = $cpanelAccounts->get(strtolower($d->name));
+            $d->setAttribute('cpanel_status', $account?->status);
+        });
+
         return response()->json(['data' => $page]);
     }
 
