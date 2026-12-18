@@ -197,7 +197,8 @@ class DomainController extends Controller
                 ->where('linode_resources.status', '!=', 'terminated'))
                 ->whereExists(fn ($q) => $q->from('hosting_accounts')
                     ->whereColumn('hosting_accounts.tenant_id', 'domains.tenant_id')
-                    ->whereRaw('LOWER(hosting_accounts.domain) = LOWER(domains.name)'));
+                    ->whereRaw('LOWER(hosting_accounts.domain) = LOWER(domains.name)')
+                    ->where('hosting_accounts.status', '!=', 'terminated'));
         }
 
         // Soonest-expiring (or already past due) first — already-expired ones
@@ -317,6 +318,7 @@ class DomainController extends Controller
         // server-side account itself was ever provisioned.
         $cpanelAccounts = \App\Models\HostingAccount::withoutGlobalScopes()
             ->whereIn('domain', $names)
+            ->where('status', '!=', 'terminated')
             ->get(['domain', 'status'])
             ->keyBy(fn ($a) => strtolower($a->domain));
         $page->getCollection()->each(function ($d) use ($cpanelAccounts) {
