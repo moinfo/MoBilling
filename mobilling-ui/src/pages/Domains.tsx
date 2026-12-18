@@ -737,6 +737,18 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
                       <Table.Td>
                         {!d.hosting_plan ? (
                           <Text size="sm" c="dimmed">—</Text>
+                        ) : !d.hosting_plan.expire_date && d.expires_at ? (
+                          <Group gap={4} wrap="nowrap">
+                            <Badge size="sm" variant="light" color="gray">No expiry set</Badge>
+                            {can('domains.create') && (
+                              <Tooltip label="Set the hosting plan's expiry to match the domain's">
+                                <Button size="compact-xs" variant="light" color="teal"
+                                  loading={syncingHostingId === d.id} onClick={() => fixHostingDate(d)}>
+                                  Fix
+                                </Button>
+                              </Tooltip>
+                            )}
+                          </Group>
                         ) : !d.hosting_plan.expire_date || !d.expires_at ? (
                           <Badge size="sm" variant="light" color="gray">No expiry set</Badge>
                         ) : hostingDateMismatch ? (
