@@ -502,7 +502,11 @@ class ReportController extends Controller
 
     public function subscriptionReport(Request $request): JsonResponse
     {
-        $subscriptions = ClientSubscription::with(['client', 'productService'])->get();
+        // withTrashed() so a subscription left pointing at a since-merged/removed product
+        // (e.g. the catalog de-duplication pass) still shows its real original name instead
+        // of every such row collapsing into one indistinguishable "Unknown" — which the
+        // frontend's product filter (a Select keyed by name) can't render more than once of.
+        $subscriptions = ClientSubscription::with(['client', 'productService' => fn ($q) => $q->withTrashed()])->get();
 
         $byStatus = $subscriptions->groupBy('status')->map(fn ($g) => $g->count());
 

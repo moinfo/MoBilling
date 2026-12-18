@@ -118,10 +118,13 @@ export default function SubscriptionReportPage() {
 
   const r = data?.data;
 
-  // Build filter options from loaded data
+  // Build filter options from loaded data. Multiple by_product groups can share the same
+  // product_name — e.g. a cancelled subscription left pointing at a since-merged/removed
+  // catalog product — so dedupe by name or Mantine's Select throws on the repeated value.
   const productOptions = useMemo(() => {
     if (!r?.by_product) return [];
-    return r.by_product.map((p) => ({ value: p.product_name, label: p.product_name }));
+    const names = new Set(r.by_product.map((p) => p.product_name));
+    return [...names].map((n) => ({ value: n, label: n }));
   }, [r]);
 
   const clientOptions = useMemo(() => {
