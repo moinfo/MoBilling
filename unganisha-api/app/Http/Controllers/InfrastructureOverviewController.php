@@ -233,7 +233,17 @@ class InfrastructureOverviewController extends Controller
             if ($group->count() <= 1) {
                 continue;
             }
-            $sorted = $group->sortByDesc('created_at')->values();
+            // Prefer the one actually in force, not just the one created
+            // last — a later-created row can sit "pending" while an older
+            // one is "active" and already matches the real cPanel account
+            // (confirmed live: planetgeneralcompany.com's real "Professional"
+            // cPanel account matched its OLDER subscription; the newer one
+            // was still pending and would have been wrongly kept).
+            $statusRank = ['active' => 0, 'suspended' => 1, 'pending' => 2];
+            $sorted = $group->sortBy([
+                fn ($a, $b) => ($statusRank[$a->status] ?? 3) <=> ($statusRank[$b->status] ?? 3),
+                fn ($a, $b) => $b->created_at <=> $a->created_at,
+            ])->values();
             $keep = $sorted->first();
             foreach ($sorted->slice(1) as $dup) {
                 $dup->update([
