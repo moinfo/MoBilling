@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   Title, Stack, Group, Table, Badge, ActionIcon, Tooltip, Text, Paper, Select,
   TextInput, Loader, Center, Drawer, Modal, Button, Pagination, Code, NumberInput,
-  Alert, CopyButton, SimpleGrid, ThemeIcon, Switch, Anchor, Collapse, Checkbox,
+  Alert, CopyButton, SimpleGrid, ThemeIcon, Switch, Anchor, Collapse, Checkbox, Popover,
 } from '@mantine/core';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -834,6 +834,11 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
                         <Text size="sm" c={expiringSoon ? 'red' : undefined} fw={expiringSoon ? 600 : undefined}>
                           {d.expires_at ? dayjs(d.expires_at).format('D MMM YYYY') : '—'}
                         </Text>
+                        {d.total_charge != null && (
+                          <Tooltip label={d.charge_breakdown ?? ''}>
+                            <Text size="xs" c="dimmed">Next bill: {formatCurrency(d.total_charge)}</Text>
+                          </Tooltip>
+                        )}
                       </Table.Td>
                       <Table.Td>
                         {can('domains.renew') && !d.meta?.unmanaged && ['active', 'expired'].includes(d.status) ? (
@@ -884,9 +889,27 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
                       </Table.Td>
                       <Table.Td>
                         {d.total_charge != null ? (
-                          <Tooltip label={d.charge_breakdown ?? ''}>
-                            <Text size="sm" fw={500}>{formatCurrency(d.total_charge)}</Text>
-                          </Tooltip>
+                          <Popover width={260} withArrow shadow="md">
+                            <Popover.Target>
+                              <Tooltip label={d.charge_breakdown ?? ''}>
+                                <Text size="sm" fw={500} style={{ cursor: 'pointer' }}>{formatCurrency(d.total_charge)}</Text>
+                              </Tooltip>
+                            </Popover.Target>
+                            <Popover.Dropdown>
+                              <Text size="xs" c="dimmed" mb={6}>{d.charge_breakdown}</Text>
+                              {d.invoices.length > 0 ? (
+                                <Stack gap={4}>
+                                  {d.invoices.map((inv) => (
+                                    <Badge key={inv.id} size="sm" variant="light"
+                                      color={INVOICE_STATUS_COLOR[inv.status] ?? 'gray'}
+                                      style={{ cursor: 'pointer', width: '100%' }} onClick={() => setViewInvoiceId(inv.id)}>
+                                      {inv.number} · {inv.status} · {formatCurrency(inv.total)}
+                                    </Badge>
+                                  ))}
+                                </Stack>
+                              ) : <Text size="xs" c="dimmed">No invoice raised for this yet.</Text>}
+                            </Popover.Dropdown>
+                          </Popover>
                         ) : <Text size="sm" c="dimmed">—</Text>}
                       </Table.Td>
                       <Table.Td>
@@ -1575,6 +1598,13 @@ function RenewModal({ domain, onClose }: { domain: DomainRecord | null; onClose:
     <Modal opened={!!domain} onClose={onClose} title={`Renew ${domain?.name}`} centered>
       <Stack>
         <NumberInput label="Years" min={1} max={10} value={years} onChange={(v) => setYears(Number(v) || 1)} />
+        {domain?.total_charge != null && (
+          <Alert color="blue" variant="light" p="xs">
+            At today's pricing, the next renewal (1 year, domain{domain.hosting_plans.length > 0 ? ' + hosting/email' : ''}) comes
+            to <b>{formatCurrency(domain.total_charge)}</b>{domain.charge_breakdown ? ` (${domain.charge_breakdown})` : ''}.
+            {years > 1 ? ` For ${years} years, roughly ${formatCurrency(domain.total_charge * years)}.` : ''}
+          </Alert>
+        )}
         {domain?.hosting_plan && !domain.auto_renew && (
           <Alert color="teal" variant="light" p="xs">
             Has a tracked hosting plan: <b>{domain.hosting_plan.name}</b>
