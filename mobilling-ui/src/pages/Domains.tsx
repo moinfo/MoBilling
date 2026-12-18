@@ -122,6 +122,7 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
   const [invoiceFilter, setInvoiceFilter] = useState('');
   const [hostingFilter, setHostingFilter] = useState('');
   const [dateMatchFilter, setDateMatchFilter] = useState('');
+  const [linodeConflictOnly, setLinodeConflictOnly] = useState(false);
   const [ncRegister, setNcRegister] = useState<DomainRecord | null>(null);
   const [logsFor, setLogsFor] = useState<DomainRecord | null>(null);
   const [renewFor, setRenewFor] = useState<DomainRecord | null>(null);
@@ -142,6 +143,7 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
   if (invoiceFilter) params.invoice_status = invoiceFilter;
   if (hostingFilter) params.hosting = hostingFilter;
   if (dateMatchFilter) params.date_match = dateMatchFilter;
+  if (linodeConflictOnly) params.linode_cpanel_conflict = '1';
 
   // stat card click: toggle the corresponding filter
   const filterByStatus = (status: string) => {
@@ -614,6 +616,13 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
           onClick={() => { setHideVerified((v) => !v); setPage(1); }}
         >
           {hideVerified ? 'Verified hidden — Show' : 'Hide verified'}
+        </Button>
+        <Button
+          size="xs" variant={linodeConflictOnly ? 'filled' : 'light'} color="red"
+          leftSection={<IconAlertTriangle size={14} />}
+          onClick={() => { setLinodeConflictOnly((v) => !v); setPage(1); }}
+        >
+          Linode + cPanel conflict only
         </Button>
       </Group>
 

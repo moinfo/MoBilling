@@ -188,6 +188,18 @@ class DomainController extends Controller
                 ->whereRaw('DATE(client_subscriptions.expire_date) != DATE(domains.expires_at)'));
         }
 
+        if ($request->boolean('linode_cpanel_conflict')) {
+            // Same pair of checks as the linode_cpanel_conflict flag computed
+            // below, just applied to the query instead of the page — lets
+            // staff pull up only the domains actually needing a WHM check.
+            $query->whereExists(fn ($q) => $q->from('linode_resources')
+                ->whereColumn('linode_resources.domain_id', 'domains.id')
+                ->where('linode_resources.status', '!=', 'terminated'))
+                ->whereExists(fn ($q) => $q->from('hosting_accounts')
+                    ->whereColumn('hosting_accounts.tenant_id', 'domains.tenant_id')
+                    ->whereRaw('LOWER(hosting_accounts.domain) = LOWER(domains.name)'));
+        }
+
         // Soonest-expiring (or already past due) first — already-expired ones
         // first, then soon-expiring, then everything with plenty of time left
         // last — since that's the operationally useful order when the point
