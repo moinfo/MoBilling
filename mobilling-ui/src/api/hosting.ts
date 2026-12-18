@@ -111,7 +111,7 @@ export const getServerHealth = (id: string) =>
 // Hosting accounts
 export const getHostingAccounts = (params?: Record<string, string>) =>
   api.get('/hosting-accounts', { params });
-export interface HostingAccountStats { pending: number; active: number; suspended: number; failed: number; terminated: number }
+export interface HostingAccountStats { pending: number; active: number; active_real: number; suspended: number; failed: number; terminated: number }
 export const getHostingAccountStats = () =>
   api.get<{ data: HostingAccountStats }>('/hosting-accounts-stats');
 export const getHostingLogs = (id: string) =>

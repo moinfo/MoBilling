@@ -273,7 +273,8 @@ export default function HostingAccounts() {
         <SimpleGrid cols={{ base: 2, sm: 5 }}>
           <HostingStatCard icon={<IconHourglass size={20} />} color="yellow" label="Pending" value={stats.pending}
             active={statusFilter === 'pending'} onClick={() => { setStatusFilter((s) => (s === 'pending' ? '' : 'pending')); setPage(1); }} />
-          <HostingStatCard icon={<IconCircleCheck size={20} />} color="teal" label="Active" value={stats.active}
+          <HostingStatCard icon={<IconCircleCheck size={20} />} color={stats.active_real === stats.active ? 'teal' : 'red'}
+            label={`Active (${stats.active_real} confirmed on WHM)`} value={`${stats.active_real} / ${stats.active}`}
             active={statusFilter === 'active'} onClick={() => { setStatusFilter((s) => (s === 'active' ? '' : 'active')); setPage(1); }} />
           <HostingStatCard icon={<IconPlayerPause size={20} />} color="orange" label="Suspended" value={stats.suspended}
             active={statusFilter === 'suspended'} onClick={() => { setStatusFilter((s) => (s === 'suspended' ? '' : 'suspended')); setPage(1); }} />

@@ -1009,12 +1009,20 @@ class HostingAccountController extends Controller
     {
         $counts = HostingAccount::selectRaw('status, COUNT(*) as c')->groupBy('status')->pluck('c', 'status');
 
+        // Confirmed against the real WHM server(s), not just this table —
+        // staff asked specifically whether "Active" means the account
+        // genuinely still exists; one listaccts call per server either way.
+        $activeAccounts = HostingAccount::where('status', 'active')->get(['id', 'server_id', 'cpanel_username']);
+        $existsOnServer = (new \App\Services\Hosting\WhmAccountExistenceChecker())->check($activeAccounts);
+        $activeReal = $activeAccounts->filter(fn ($a) => $existsOnServer->get($a->id) === true)->count();
+
         return response()->json(['data' => [
-            'pending'    => $counts->get('pending', 0),
-            'active'     => $counts->get('active', 0),
-            'suspended'  => $counts->get('suspended', 0),
-            'failed'     => $counts->get('failed', 0),
-            'terminated' => $counts->get('terminated', 0),
+            'pending'      => $counts->get('pending', 0),
+            'active'       => $counts->get('active', 0),
+            'active_real'  => $activeReal,
+            'suspended'    => $counts->get('suspended', 0),
+            'failed'       => $counts->get('failed', 0),
+            'terminated'   => $counts->get('terminated', 0),
         ]]);
     }
 
