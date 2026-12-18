@@ -943,23 +943,28 @@ class DomainController extends Controller
             return response()->json(['message' => 'This domain has no expiry date to match.'], 422);
         }
 
-        $sub = \App\Models\ClientSubscription::query()
+        // Every tracked plan, not just the furthest-dated one — a domain can
+        // owe both a web hosting plan and a separate email plan at once, and
+        // only syncing one left the other showing a stale mismatch (confirmed
+        // live: argsparkles.co.tz's System plan matched the domain while its
+        // University plan silently didn't).
+        $subs = \App\Models\ClientSubscription::query()
             ->where('client_id', $domain->client_id)
             ->whereRaw('LOWER(label) = ?', [strtolower($domain->name)])
             ->whereIn('status', ['active', 'suspended'])
             ->whereHas('productService', fn ($q) => $q->whereIn('category', ['Web Hosting', 'Business E-mail']))
-            ->orderByDesc('expire_date')
-            ->first();
+            ->with('productService:id,name,category')
+            ->get();
 
-        if (!$sub) {
+        if ($subs->isEmpty()) {
             return response()->json(['message' => 'No hosting/email plan tracked for this domain.'], 422);
         }
 
-        $sub->update(['expire_date' => $domain->expires_at]);
+        $subs->each(fn ($sub) => $sub->update(['expire_date' => $domain->expires_at]));
 
         return response()->json([
-            'data'    => $sub->load('productService:id,name,category'),
-            'message' => "{$sub->productService->name} expiry updated to match {$domain->name}.",
+            'data'    => $subs,
+            'message' => $subs->pluck('productService.name')->implode(', ') . " expiry updated to match {$domain->name}.",
         ]);
     }
 

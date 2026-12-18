@@ -645,8 +645,14 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
                   const expiringSoon = d.expires_at && dayjs(d.expires_at).diff(dayjs(), 'day') <= 45;
                   const sponsor = d.meta?.sponsoring_registrar as string | undefined;
                   const isOurs = !!sponsor && sponsor === stats?.our_registrar;
-                  const hostingDateMismatch = !!d.hosting_plan?.expire_date && !!d.expires_at
-                    && dayjs(d.hosting_plan.expire_date).format('YYYY-MM-DD') !== dayjs(d.expires_at).format('YYYY-MM-DD');
+                  // Any tracked plan out of sync counts as a mismatch — not just
+                  // the single furthest-dated one, which can coincidentally match
+                  // the domain while a second plan (e.g. an older email add-on)
+                  // doesn't (confirmed live: argsparkles.co.tz's System plan
+                  // matched the domain's expiry while its University plan didn't,
+                  // yet the badge said "Match").
+                  const hostingDateMismatch = !!d.expires_at && d.hosting_plans.some((plan) => plan.expire_date
+                    && dayjs(plan.expire_date).format('YYYY-MM-DD') !== dayjs(d.expires_at as string).format('YYYY-MM-DD'));
                   return (
                     <Table.Tr key={d.id}>
                       <Table.Td fw={500}>
