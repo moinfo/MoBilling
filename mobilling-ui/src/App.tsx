@@ -22,7 +22,8 @@ import AdminShell from './components/Layout/AdminShell';
 // chunk wasn't already loaded then 404s the dynamic import and the route
 // silently fails to open. lazyRetry reloads the tab once to pick up the
 // fresh index.html/chunk map, rather than leaving the page blank.
-function lazyRetry<T extends { default: ComponentType<unknown> }>(factory: () => Promise<T>) {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function lazyRetry<T extends { default: ComponentType<any> }>(factory: () => Promise<T>) {
   return lazy(() =>
     factory()
       .then((module) => {
