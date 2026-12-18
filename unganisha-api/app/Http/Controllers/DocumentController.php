@@ -44,7 +44,14 @@ class DocumentController extends Controller
 
     public function index(Request $request)
     {
-        $query = Document::with(['client', 'items:id,document_id,description', 'collectionReviewedBy:id,name']);
+        $query = Document::with([
+            'client', 'items:id,document_id,description', 'collectionReviewedBy:id,name',
+            // Small per invoice in practice — the resource exposes the whole
+            // list; the frontend picks the latest for its "Last Payment"
+            // column (a limit() here would wrongly cap the WHOLE query's
+            // rows, not per-document, since this isn't a latestOfMany()).
+            'payments:id,document_id,amount,payment_date,payment_method,created_at',
+        ]);
 
         if ($request->has('type')) {
             $query->where('type', $request->type);

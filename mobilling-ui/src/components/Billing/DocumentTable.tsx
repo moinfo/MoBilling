@@ -56,6 +56,7 @@ const stageLabels: Record<string, string> = {
 export default function DocumentTable({ documents, onView, onEdit, onDelete, onRemind, onCancel, onUncancel, onSubmitForApproval, onApprove, onReject, onExtendDueDate, onReturnToDraft, onFollowup, followupSummaries, startIndex = 1, loading, selectable, selectedIds = [], onSelectionChange }: Props) {
   const { can } = usePermissions();
   const showFollowup = !!onFollowup && can('menu.followups');
+  const isInvoice = !!onFollowup;
   if (loading) {
     return <Center py="xl"><Loader /></Center>;
   }
@@ -107,6 +108,7 @@ export default function DocumentTable({ documents, onView, onEdit, onDelete, onR
             <Table.Th>Date</Table.Th>
             <Table.Th>Total</Table.Th>
             <Table.Th>Status</Table.Th>
+            {isInvoice && <Table.Th>Last Payment</Table.Th>}
             {showFollowup && <Table.Th>Follow-up</Table.Th>}
             <Table.Th w={80}>Actions</Table.Th>
           </Table.Tr>
@@ -161,6 +163,19 @@ export default function DocumentTable({ documents, onView, onEdit, onDelete, onR
                   )}
                 </Group>
               </Table.Td>
+              {isInvoice && (
+                <Table.Td>
+                  {(() => {
+                    const last = (doc.payments ?? []).slice().sort((a, b) => (a.payment_date < b.payment_date ? 1 : -1))[0];
+                    if (!last) return <Text size="sm" c="dimmed">—</Text>;
+                    return (
+                      <Tooltip label={`${last.payment_method}${last.reference ? ` · ${last.reference}` : ''}`}>
+                        <Text size="sm">{formatCurrency(last.amount)} <Text span size="xs" c="dimmed">— {formatDate(last.payment_date)}</Text></Text>
+                      </Tooltip>
+                    );
+                  })()}
+                </Table.Td>
+              )}
               {showFollowup && (
                 <Table.Td onClick={(e) => e.stopPropagation()}>
                   {isUnpaid ? (

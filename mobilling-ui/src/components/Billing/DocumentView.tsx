@@ -85,6 +85,7 @@ export default function DocumentView({ document: doc, onRefresh, onClose: _onClo
   const [showSendConfirm, setShowSendConfirm] = useState(false);
   const [showApproveConfirm, setShowApproveConfirm] = useState(false);
   const [sendEmail, setSendEmail] = useState(true);
+  const [sendPaymentReceipt, setSendPaymentReceipt] = useState(true);
   const [selectedItems, setSelectedItems] = useState<string[]>([]);
 
   const paymentForm = useForm({
@@ -263,6 +264,7 @@ export default function DocumentView({ document: doc, onRefresh, onClose: _onClo
         payment_method: values.payment_method,
         reference: values.reference || undefined,
         notes: values.notes || undefined,
+        send_email: sendPaymentReceipt,
       });
       notifications.show({ title: 'Success', message: 'Payment recorded', color: 'green' });
       setShowPayment(false);
@@ -866,9 +868,16 @@ export default function DocumentView({ document: doc, onRefresh, onClose: _onClo
                 </Alert>
               )}
               <Textarea label="Notes" {...paymentForm.getInputProps('notes')} />
+              <Checkbox
+                label="Notify client (receipt email/SMS)"
+                checked={sendPaymentReceipt}
+                onChange={(e) => setSendPaymentReceipt(e.currentTarget.checked)}
+              />
               <Group justify="flex-end">
                 <Button variant="light" onClick={() => setShowPayment(false)}>Cancel</Button>
-                <Button type="submit" color="green" loading={loading === 'payment'}>Save Payment</Button>
+                <Button type="submit" color="green" loading={loading === 'payment'}>
+                  {sendPaymentReceipt ? 'Save Payment' : 'Save Payment (no notification)'}
+                </Button>
               </Group>
             </Stack>
           </form>
