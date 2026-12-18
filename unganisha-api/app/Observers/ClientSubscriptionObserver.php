@@ -61,9 +61,15 @@ class ClientSubscriptionObserver
             // provision must be paid for at cost from the tenant's wallet first —
             // see TenantWalletGateService. Every other tenant's allowHostingProvision()
             // returns true immediately, so this changes nothing for them.
+            // skip_auto_provision (set per-subscription, e.g. after staff
+            // terminate a stale cPanel account for a client who actually
+            // lives on Linode) blocks a fresh provision from an auto
+            // transition back to active — reactivating an EXISTING account
+            // still goes through, since that's an explicit admin action
+            // (unsuspendHosting), not an unwanted re-create.
             'active'    => $account
                             ? ReactivateHostingAccount::dispatch($account)
-                            : (($product->auto_provision && app(\App\Services\TenantWalletGateService::class)->allowHostingProvision($sub)) ? ProvisionHostingAccount::dispatch($sub) : null),
+                            : ((!data_get($sub->metadata, 'skip_auto_provision') && $product->auto_provision && app(\App\Services\TenantWalletGateService::class)->allowHostingProvision($sub)) ? ProvisionHostingAccount::dispatch($sub) : null),
             'suspended' => $account ? SuspendHostingAccount::dispatch($account, 'Unpaid invoice') : null,
             'cancelled' => $account ? SuspendHostingAccount::dispatch($account, 'Subscription cancelled') : null,
             default     => null,
