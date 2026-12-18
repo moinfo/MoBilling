@@ -128,11 +128,42 @@ class DocumentController extends Controller
                 ->groupBy('client_id');
 
             $page->getCollection()->each(function ($document) use ($domainsByClient, $hostingByClient) {
-                $document->domains = ($domainsByClient->get($document->client_id) ?? collect())
+                $clientDomains = $domainsByClient->get($document->client_id) ?? collect();
+                $clientHosting = $hostingByClient->get($document->client_id) ?? collect();
+
+                // Line items are generated as "Product Name — domain.tld" for anything domain/hosting
+                // related, so pull out the domain names actually billed on THIS invoice. Clients that
+                // manage many domains (agencies) would otherwise flood the cell with every domain they
+                // own, not just the one(s) this invoice is for.
+                $billedDomainNames = $document->items
+                    ->map(function ($item) {
+                        $desc = (string) $item->description;
+                        // "Product Name — domain.tld" (end of string) or "Renew/Register domain domain.tld"
+                        if (preg_match('/—\s*([a-z0-9.-]+\.[a-z]{2,})\s*$/i', $desc, $m)
+                            || preg_match('/\b(?:renew|register)\s+domain\s+([a-z0-9.-]+\.[a-z]{2,})/i', $desc, $m)) {
+                            return strtolower($m[1]);
+                        }
+
+                        return null;
+                    })
+                    ->filter()
+                    ->unique()
+                    ->values();
+
+                // If none of the items name a domain (a custom/dev invoice, or a plain "Domain
+                // Registration TZ" line with no suffix) but the client only has ONE domain on file,
+                // it's unambiguous which one this invoice is about.
+                if ($billedDomainNames->isEmpty() && $clientDomains->count() === 1) {
+                    $billedDomainNames = collect([strtolower($clientDomains->first()->name)]);
+                }
+
+                $document->domains = $billedDomainNames->isEmpty() ? collect() : $clientDomains
+                    ->filter(fn ($d) => $billedDomainNames->contains(strtolower($d->name)))
                     ->map(fn ($d) => ['name' => $d->name, 'expires_at' => $d->expires_at?->format('Y-m-d')])
                     ->values();
 
-                $document->hosting = ($hostingByClient->get($document->client_id) ?? collect())
+                $document->hosting = $billedDomainNames->isEmpty() ? collect() : $clientHosting
+                    ->filter(fn ($s) => $billedDomainNames->contains(strtolower((string) $s->label)))
                     ->map(fn ($s) => [
                         'label' => $s->label,
                         'product_name' => $s->productService?->name,
