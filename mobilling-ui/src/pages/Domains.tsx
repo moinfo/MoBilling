@@ -26,6 +26,7 @@ import {
   getDomainRegistryGap,
 } from '../api/domains';
 import { getClients } from '../api/clients';
+import { suspendHosting as suspendCpanelAccount, unsuspendHosting as unsuspendCpanelAccount } from '../api/hosting';
 import { getProductServices } from '../api/productServices';
 import { getDocument } from '../api/documents';
 import DocumentView from '../components/Billing/DocumentView';
@@ -105,6 +106,7 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
   const [viewInvoiceId, setViewInvoiceId] = useState<string | null>(null);
   const [cancellingHostingId, setCancellingHostingId] = useState<string | null>(null);
   const [unsuspendingHostingId, setUnsuspendingHostingId] = useState<string | null>(null);
+  const [togglingCpanelId, setTogglingCpanelId] = useState<string | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState(archiveMode ? 'cancelled' : '');
   const [expiringOnly, setExpiringOnly] = useState(false);
@@ -306,6 +308,35 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
     } finally {
       setUnsuspendingHostingId(null);
     }
+  };
+
+  const toggleCpanelSuspension = (d: DomainRecord) => {
+    if (!d.cpanel_account_id) return;
+    const suspending = d.cpanel_status === 'active';
+    modals.openConfirmModal({
+      title: suspending ? 'Suspend cPanel account' : 'Unsuspend cPanel account',
+      children: (
+        <Text size="sm">
+          {suspending
+            ? <>This really suspends <b>{d.name}</b>'s real hosting account on the server — its website and email go down immediately.</>
+            : <>This restores <b>{d.name}</b>'s real hosting account on the server.</>}
+        </Text>
+      ),
+      labels: { confirm: suspending ? 'Suspend' : 'Unsuspend', cancel: 'Cancel' },
+      confirmProps: { color: suspending ? 'red' : 'teal' },
+      onConfirm: async () => {
+        setTogglingCpanelId(d.id);
+        try {
+          const res = suspending ? await suspendCpanelAccount(d.cpanel_account_id!) : await unsuspendCpanelAccount(d.cpanel_account_id!);
+          qc.invalidateQueries({ queryKey: ['domains'] });
+          notifications.show({ message: res.data.message, color: suspending ? 'orange' : 'teal' });
+        } catch (e: any) {
+          notifications.show({ message: e?.response?.data?.message ?? 'Could not update the cPanel account.', color: 'red' });
+        } finally {
+          setTogglingCpanelId(null);
+        }
+      },
+    });
   };
 
   const cancelHostingOnly = (d: DomainRecord) => {
@@ -682,7 +713,15 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
                               </ActionIcon>
                             </Tooltip>
                           ) : null}
-                          {d.cpanel_status && (
+                          {d.cpanel_status && (can('hosting.suspend') && d.cpanel_account_id && (d.cpanel_status === 'active' || d.cpanel_status === 'suspended') ? (
+                            <Tooltip label={`Real cPanel account — ${d.cpanel_status}. Click to ${d.cpanel_status === 'active' ? 'suspend' : 'unsuspend'}.`}>
+                              <ActionIcon size="xs" variant="subtle" loading={togglingCpanelId === d.id}
+                                color={d.cpanel_status === 'active' ? 'teal' : 'orange'}
+                                onClick={() => toggleCpanelSuspension(d)}>
+                                <IconServer size={13} />
+                              </ActionIcon>
+                            </Tooltip>
+                          ) : (
                             <Tooltip label={`Has a real cPanel account — ${d.cpanel_status}`}>
                               <IconServer
                                 size={15}
@@ -693,7 +732,7 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
                                 }
                               />
                             </Tooltip>
-                          )}
+                          ))}
                           {d.linode_cpanel_conflict && (
                             <Tooltip label="Also tracked on a Linode instance — this cPanel account is likely stale and should be terminated in WHM">
                               <IconAlertTriangle size={15} color="var(--mantine-color-red-6)" />

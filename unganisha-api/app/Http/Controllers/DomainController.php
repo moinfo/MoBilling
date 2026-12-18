@@ -319,11 +319,12 @@ class DomainController extends Controller
         $cpanelAccounts = \App\Models\HostingAccount::withoutGlobalScopes()
             ->whereIn('domain', $names)
             ->where('status', '!=', 'terminated')
-            ->get(['domain', 'status'])
+            ->get(['id', 'domain', 'status'])
             ->keyBy(fn ($a) => strtolower($a->domain));
         $page->getCollection()->each(function ($d) use ($cpanelAccounts) {
             $account = $cpanelAccounts->get(strtolower($d->name));
             $d->setAttribute('cpanel_status', $account?->status);
+            $d->setAttribute('cpanel_account_id', $account?->id);
         });
 
         // Flags a real conflict: the domain is tracked as living on a Linode

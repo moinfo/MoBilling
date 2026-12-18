@@ -38,6 +38,8 @@ export interface DomainRecord {
   verified_by: string | null;
   /** Status of the real cPanel account provisioned for this domain, if one exists at all. */
   cpanel_status: 'pending' | 'active' | 'suspended' | 'terminated' | 'failed' | null;
+  /** The real HostingAccount's id, for suspend/unsuspend actions straight from this list. */
+  cpanel_account_id: string | null;
   /** This domain is tracked as living on a Linode instance yet still has a cPanel account too — almost always stale and should be terminated in WHM. */
   linode_cpanel_conflict: boolean;
 }
