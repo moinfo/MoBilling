@@ -1,4 +1,4 @@
-import { Table, Badge, ActionIcon, Text, Menu, Group, Tooltip, Loader, Center, Checkbox } from '@mantine/core';
+import { Table, Badge, ActionIcon, Text, Menu, Group, Stack, Tooltip, Loader, Center, Checkbox } from '@mantine/core';
 import { IconEye, IconEdit, IconTrash, IconDots, IconBell, IconX, IconRefresh, IconSend, IconCheck, IconArrowBack, IconCalendarEvent } from '@tabler/icons-react';
 import { Document } from '../../api/documents';
 import { FollowupSummary } from '../../api/followups';
@@ -52,6 +52,14 @@ const stageLabels: Record<string, string> = {
   reminder_7d: '7-day reminder sent',
   termination_warning: 'Termination warning sent',
 };
+
+function expiryColor(dateStr: string | null): string | undefined {
+  if (!dateStr) return undefined;
+  const days = (new Date(dateStr).getTime() - Date.now()) / 86400000;
+  if (days < 0) return 'red';
+  if (days <= 30) return 'orange';
+  return undefined;
+}
 
 export default function DocumentTable({ documents, onView, onEdit, onDelete, onRemind, onCancel, onUncancel, onSubmitForApproval, onApprove, onReject, onExtendDueDate, onReturnToDraft, onFollowup, followupSummaries, startIndex = 1, loading, selectable, selectedIds = [], onSelectionChange }: Props) {
   const { can } = usePermissions();
@@ -108,6 +116,7 @@ export default function DocumentTable({ documents, onView, onEdit, onDelete, onR
             <Table.Th>Date</Table.Th>
             <Table.Th>Total</Table.Th>
             <Table.Th>Status</Table.Th>
+            {isInvoice && <Table.Th>Domain / Hosting</Table.Th>}
             {isInvoice && <Table.Th>Last Payment</Table.Th>}
             {showFollowup && <Table.Th>Follow-up</Table.Th>}
             <Table.Th w={80}>Actions</Table.Th>
@@ -163,6 +172,28 @@ export default function DocumentTable({ documents, onView, onEdit, onDelete, onR
                   )}
                 </Group>
               </Table.Td>
+              {isInvoice && (
+                <Table.Td>
+                  {(doc.domains?.length || doc.hosting?.length) ? (
+                    <Stack gap={2}>
+                      {doc.domains?.map((d) => (
+                        <Text key={d.name} size="xs" c={expiryColor(d.expires_at) || 'dimmed'}>
+                          {d.name}{d.expires_at ? ` — ${formatDate(d.expires_at)}` : ''}
+                        </Text>
+                      ))}
+                      {doc.hosting?.map((h, i) => (
+                        <Tooltip key={i} label={`${h.product_name || h.category || 'Hosting'} (${h.status})`}>
+                          <Text size="xs" c={expiryColor(h.expire_date) || 'dimmed'}>
+                            {h.category === 'Business E-mail' ? '✉ ' : '🖥 '}{h.expire_date ? formatDate(h.expire_date) : '—'}
+                          </Text>
+                        </Tooltip>
+                      ))}
+                    </Stack>
+                  ) : (
+                    <Text size="xs" c="dimmed">—</Text>
+                  )}
+                </Table.Td>
+              )}
               {isInvoice && (
                 <Table.Td>
                   {(() => {

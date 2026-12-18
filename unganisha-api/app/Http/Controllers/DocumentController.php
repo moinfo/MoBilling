@@ -105,9 +105,46 @@ class DocumentController extends Controller
             ]);
         }
 
-        return DocumentResource::collection(
-            $query->orderByDesc('created_at')->paginate($request->per_page ?? 20)
-        );
+        $page = $query->orderByDesc('created_at')->paginate($request->per_page ?? 20);
+
+        // Domain/hosting expiry snapshot per client, so staff can see straight from the
+        // invoice list whether a domain/hosting renewal is coming up or already overdue,
+        // without opening the Domains page separately for every unpaid invoice.
+        if ($request->type === 'invoice') {
+            $clientIds = $page->getCollection()->pluck('client_id')->filter()->unique()->values();
+
+            $domainsByClient = $clientIds->isEmpty() ? collect() : Domain::query()
+                ->whereIn('client_id', $clientIds)
+                ->whereNotIn('status', ['cancelled', 'transferred_out'])
+                ->get(['id', 'client_id', 'name', 'expires_at'])
+                ->groupBy('client_id');
+
+            $hostingByClient = $clientIds->isEmpty() ? collect() : \App\Models\ClientSubscription::query()
+                ->whereIn('client_id', $clientIds)
+                ->whereIn('status', ['active', 'suspended'])
+                ->whereHas('productService', fn ($q) => $q->whereIn('category', ['Web Hosting', 'Business E-mail']))
+                ->with('productService:id,name,category')
+                ->get(['id', 'client_id', 'label', 'expire_date', 'status', 'product_service_id'])
+                ->groupBy('client_id');
+
+            $page->getCollection()->each(function ($document) use ($domainsByClient, $hostingByClient) {
+                $document->domains = ($domainsByClient->get($document->client_id) ?? collect())
+                    ->map(fn ($d) => ['name' => $d->name, 'expires_at' => $d->expires_at?->format('Y-m-d')])
+                    ->values();
+
+                $document->hosting = ($hostingByClient->get($document->client_id) ?? collect())
+                    ->map(fn ($s) => [
+                        'label' => $s->label,
+                        'product_name' => $s->productService?->name,
+                        'category' => $s->productService?->category,
+                        'expire_date' => $s->expire_date?->format('Y-m-d'),
+                        'status' => $s->status,
+                    ])
+                    ->values();
+            });
+        }
+
+        return DocumentResource::collection($page);
     }
 
     public function store(StoreDocumentRequest $request)

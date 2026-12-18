@@ -55,6 +55,10 @@ export interface Document {
   balance_due: number;
   items: DocumentItem[];
   payments?: Payment[];
+  /** The client's own domains/hosting plans (invoices only) — lets the unpaid list show
+   * whether a renewal is coming up without opening the Domains page separately. */
+  domains?: { name: string; expires_at: string | null }[];
+  hosting?: { label: string; product_name: string | null; category: string | null; expire_date: string | null; status: string }[];
   refunds?: Refund[];
   linked_credit_notes?: LinkedCreditNote[];
   collection_reviewed_by?: string | null;

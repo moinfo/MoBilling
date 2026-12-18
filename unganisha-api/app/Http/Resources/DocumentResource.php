@@ -41,6 +41,8 @@ class DocumentResource extends JsonResource
             'status' => $this->status,
             'overdue_stage' => $this->overdue_stage,
             'reminder_count' => (int) ($this->reminder_count ?? 0),
+            'domains' => $this->when(isset($this->domains), fn () => $this->domains),
+            'hosting' => $this->when(isset($this->hosting), fn () => $this->hosting),
             'paid_amount' => $this->paid_amount,
             'balance_due' => $this->balance_due,
             'items' => DocumentItemResource::collection($this->whenLoaded('items')),
