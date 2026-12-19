@@ -1334,6 +1334,7 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'client_portal'])->prefix('po
     Route::get('/domains/suggest', [\App\Http\Controllers\Portal\PortalDomainController::class, 'suggest'])->middleware('throttle:60,1,portal-domain-suggest');
     Route::get('/domains/whois', [\App\Http\Controllers\Portal\PortalDomainController::class, 'whois']);
     Route::post('/domains/order', [\App\Http\Controllers\Portal\PortalDomainController::class, 'order']);
+    Route::post('/domains/coupons/validate', [\App\Http\Controllers\Portal\PortalDomainController::class, 'validateCoupon']);
     Route::get('/domains/{domain}', [\App\Http\Controllers\Portal\PortalDomainController::class, 'show']);
     Route::post('/domains/{domain}/renew', [\App\Http\Controllers\Portal\PortalDomainController::class, 'renew']);
     Route::get('/domains/{domain}/transfer', [\App\Http\Controllers\Portal\PortalDomainTransferController::class, 'show'])->middleware('throttle:60,1,portal-transfer-state');

@@ -78,6 +78,68 @@ class CouponService
     }
 
     /**
+     * Validate a coupon code for a domain registration/transfer and compute
+     * the server-side discount. Mirrors validateForOrder() but against a raw
+     * order base instead of a ProductService (domains have no such row).
+     *
+     * @return array{coupon: ?Coupon, discount: float, error: ?string}
+     */
+    public function validateForDomain(
+        string $code,
+        string $tenantId,
+        float $orderBase,
+        ?string $clientId = null
+    ): array {
+        $code = strtoupper(trim($code));
+
+        $coupon = Coupon::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->where('code', $code)
+            ->first();
+
+        if (!$coupon) {
+            return ['coupon' => null, 'discount' => 0.0, 'error' => 'This promo code is not valid.'];
+        }
+
+        $now = Carbon::now();
+
+        if (!$coupon->is_active) {
+            return ['coupon' => $coupon, 'discount' => 0.0, 'error' => 'This promo code is no longer active.'];
+        }
+        if ($coupon->starts_at && $now->lt($coupon->starts_at)) {
+            return ['coupon' => $coupon, 'discount' => 0.0, 'error' => 'This promo code is not active yet.'];
+        }
+        if ($coupon->expires_at && $now->gt($coupon->expires_at)) {
+            return ['coupon' => $coupon, 'discount' => 0.0, 'error' => 'This promo code has expired.'];
+        }
+        if ($coupon->max_uses !== null && $coupon->uses >= $coupon->max_uses) {
+            return ['coupon' => $coupon, 'discount' => 0.0, 'error' => 'This promo code has reached its usage limit.'];
+        }
+        if ($coupon->max_uses_per_client !== null && $clientId
+            && $this->clientUses($coupon, $clientId) >= $coupon->max_uses_per_client) {
+            return ['coupon' => $coupon, 'discount' => 0.0, 'error' => 'You have already used this promo code the maximum number of times.'];
+        }
+        if (!$coupon->applies_to_domains) {
+            return ['coupon' => $coupon, 'discount' => 0.0, 'error' => 'This promo code does not apply to domain registration.'];
+        }
+        if ($coupon->min_order !== null && $orderBase < (float) $coupon->min_order) {
+            return [
+                'coupon'   => $coupon,
+                'discount' => 0.0,
+                'error'    => 'Your order does not meet the minimum for this promo code.',
+            ];
+        }
+
+        $discount = $coupon->discountForAmount($orderBase);
+
+        if ($discount <= 0) {
+            return ['coupon' => $coupon, 'discount' => 0.0, 'error' => 'This promo code does not apply to this order.'];
+        }
+
+        return ['coupon' => $coupon, 'discount' => $discount, 'error' => null];
+    }
+
+    /**
      * Live (non-released) order redemptions of this coupon by one client.
      * Renewal discounts of recurring coupons are audit rows, not extra uses.
      */

@@ -884,16 +884,55 @@ class PortalDomainController extends Controller
     }
 
     /** Self-service order (register or transfer-in) for the client's own account. */
+    /** Re-validate a promo code against the live price for this domain/years/action. */
+    public function validateCoupon(Request $request)
+    {
+        $user = $request->user();
+        $tenantId = $user->tenant_id;
+
+        $data = $request->validate([
+            'code'   => 'required|string|max:64',
+            'tld'    => 'required|string|max:32',
+            'years'  => 'required|integer|min:1|max:10',
+            'action' => 'required|in:register,transfer',
+        ]);
+
+        $tld = strtolower(ltrim($data['tld'], '.'));
+        $pricing = DomainTld::priceFor($tenantId, $tld);
+        if (!$pricing) {
+            return response()->json(['valid' => false, 'discount' => 0, 'message' => "We don't currently offer .{$tld}."], 404);
+        }
+
+        $unitPrice = $data['action'] === 'register' ? $pricing->register_price : $pricing->transfer_price;
+        $orderBase = round($unitPrice * $data['years'], 2);
+
+        $result = app(\App\Services\CouponService::class)->validateForDomain(
+            $data['code'], $tenantId, $orderBase, $user->client_id
+        );
+
+        if ($result['error']) {
+            return response()->json(['valid' => false, 'discount' => 0, 'message' => $result['error']]);
+        }
+
+        return response()->json([
+            'valid'       => true,
+            'discount'    => round($result['discount'], 2),
+            'description' => $result['coupon']->description,
+            'message'     => "Promo code applied — you save Tsh." . number_format($result['discount'], 2) . '.',
+        ]);
+    }
+
     public function order(Request $request, DomainRegistrarManager $registrar)
     {
         $user = $request->user();
         $tenantId = $user->tenant_id;
 
         $data = $request->validate([
-            'name'      => ['required', 'string', 'max:255', 'regex:/^[a-z0-9][a-z0-9.-]+\.[a-z.]{2,}$/i', Rule::unique('domains', 'name')->where(fn ($q) => $q->whereNotIn('status', ['cancelled', 'transferred_out']))],
-            'years'     => 'required|integer|min:1|max:10',
-            'action'    => 'required|in:register,transfer',
-            'auth_info' => 'required_if:action,transfer|nullable|string|max:255',
+            'name'        => ['required', 'string', 'max:255', 'regex:/^[a-z0-9][a-z0-9.-]+\.[a-z.]{2,}$/i', Rule::unique('domains', 'name')->where(fn ($q) => $q->whereNotIn('status', ['cancelled', 'transferred_out']))],
+            'years'       => 'required|integer|min:1|max:10',
+            'action'      => 'required|in:register,transfer',
+            'auth_info'   => 'required_if:action,transfer|nullable|string|max:255',
+            'coupon_code' => 'nullable|string|max:64',
         ]);
 
         $name = strtolower($data['name']);
@@ -920,9 +959,26 @@ class PortalDomainController extends Controller
         }
 
         $unitPrice = $data['action'] === 'register' ? $pricing->register_price : $pricing->transfer_price;
-        $total = round($unitPrice * $data['years'], 2);
+        $subtotal = round($unitPrice * $data['years'], 2);
 
-        [$domain, $document] = DB::transaction(function () use ($data, $name, $tenantId, $user, $total, $unitPrice, $registrar, $viaNameCom) {
+        // Promo code: re-validate server-side against THIS order's base — never
+        // trust a client-sent discount.
+        $coupon = null;
+        $couponDiscount = 0.0;
+        if (!empty($data['coupon_code'])) {
+            $couponResult = app(\App\Services\CouponService::class)->validateForDomain(
+                $data['coupon_code'], $tenantId, $subtotal, $user->client_id
+            );
+            if ($couponResult['error']) {
+                return response()->json(['message' => $couponResult['error']], 422);
+            }
+            $coupon = $couponResult['coupon'];
+            $couponDiscount = (float) $couponResult['discount'];
+        }
+        $total = round($subtotal - $couponDiscount, 2);
+
+        try {
+        [$domain, $document] = DB::transaction(function () use ($data, $name, $tenantId, $user, $subtotal, $total, $couponDiscount, $unitPrice, $registrar, $viaNameCom, $coupon) {
             $document = Document::withoutGlobalScopes()->create([
                 'tenant_id'       => $tenantId,
                 'client_id'       => $user->client_id,
@@ -930,8 +986,8 @@ class PortalDomainController extends Controller
                 'document_number' => app(DocumentNumberService::class)->generate('invoice', $tenantId),
                 'date'            => now()->toDateString(),
                 'due_date'        => now()->addDays(7)->toDateString(),
-                'subtotal'        => $total,
-                'discount_amount' => 0,
+                'subtotal'        => $subtotal,
+                'discount_amount' => $couponDiscount,
                 'tax_amount'      => 0,
                 'total'           => $total,
                 'status'          => 'sent',
@@ -945,7 +1001,7 @@ class PortalDomainController extends Controller
                 'price'       => $unitPrice,
                 'tax_percent' => 0,
                 'tax_amount'  => 0,
-                'total'       => $total,
+                'total'       => $subtotal,
             ]);
 
             $domain = Domain::reviveOrCreate([
@@ -965,8 +1021,22 @@ class PortalDomainController extends Controller
                 ] + ($viaNameCom ? ['unmanaged' => true, 'registrar' => 'namecom', 'namecom_years' => (int) $data['years']] : []),
             ]);
 
+            // Consume one coupon use atomically — abort the whole order if it
+            // just raced past its usage limit, so the client isn't charged the
+            // discounted total for a coupon that can no longer back it.
+            if ($coupon && $couponDiscount > 0) {
+                $ok = app(\App\Services\CouponService::class)
+                    ->redeem($coupon, $user->client_id, $document->id, $couponDiscount);
+                if (!$ok) {
+                    throw new \App\Exceptions\CouponUnavailableException();
+                }
+            }
+
             return [$domain, $document];
         });
+        } catch (\App\Exceptions\CouponUnavailableException) {
+            return response()->json(['message' => 'This promo code has just reached its usage limit — please try again without it.'], 422);
+        }
 
         // Ping the client with the invoice (WhatsApp with Pay Now / email / SMS
         // per tenant settings). Best-effort — the order already exists.

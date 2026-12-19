@@ -19,7 +19,7 @@ class Coupon extends Model
     use HasFactory, HasUuids, SoftDeletes, BelongsToTenant;
 
     protected $fillable = [
-        'tenant_id', 'code', 'description', 'type', 'value', 'applies_to',
+        'tenant_id', 'code', 'description', 'type', 'value', 'applies_to', 'applies_to_domains',
         'max_uses', 'max_uses_per_client', 'uses', 'min_order', 'starts_at', 'expires_at',
         'recurring', 'is_active',
     ];
@@ -34,6 +34,7 @@ class Coupon extends Model
         'expires_at' => 'datetime',
         'recurring'  => 'boolean',
         'is_active'  => 'boolean',
+        'applies_to_domains' => 'boolean',
     ];
 
     /** Always store the code upper-cased so lookups are case-insensitive. */
@@ -83,15 +84,25 @@ class Coupon extends Model
         return true;
     }
 
-    /** Whether this coupon is allowed to discount the given product. */
+    /**
+     * Whether this coupon is allowed to discount the given product.
+     *
+     * Queries the pivot table directly rather than through products(), whose
+     * belongsToMany applies ProductService's default scopes (tenant + soft
+     * delete) — a product that is soft-deleted but still `is_active` (as
+     * products can be in this app) would otherwise never match, even though
+     * every other product lookup in this codebase already bypasses those
+     * scopes and keys off `is_active` instead.
+     */
     public function appliesToProduct(ProductService $product): bool
     {
         if ($this->applies_to === 'all') {
             return true;
         }
 
-        return $this->products()
-            ->where('product_services.id', $product->id)
+        return \Illuminate\Support\Facades\DB::table('coupon_products')
+            ->where('coupon_id', $this->id)
+            ->where('product_service_id', $product->id)
             ->exists();
     }
 
@@ -117,6 +128,30 @@ class Coupon extends Model
             : (float) $this->value;
 
         $discount = min($discount, $base); // never exceed the base
+
+        return round(max($discount, 0), 2);
+    }
+
+    /**
+     * Discount amount for a non-product order base (currently: domain
+     * registration/transfer, which has no ProductService row). Same type
+     * /value/min_order math as discountFor(), gated on applies_to_domains
+     * instead of a product match.
+     */
+    public function discountForAmount(float $base): float
+    {
+        if ($base <= 0 || !$this->applies_to_domains) {
+            return 0.0;
+        }
+        if ($this->min_order !== null && $base < (float) $this->min_order) {
+            return 0.0;
+        }
+
+        $discount = $this->type === 'percent'
+            ? $base * ((float) $this->value / 100)
+            : (float) $this->value;
+
+        $discount = min($discount, $base);
 
         return round(max($discount, 0), 2);
     }
