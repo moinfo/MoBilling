@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Client;
 use App\Models\ClientSubscription;
 use App\Models\Domain;
 use App\Models\Tenant;
@@ -27,7 +28,7 @@ class PublicStatsController extends Controller
             return response()->json(['domains' => 0, 'hosting_accounts' => 0, 'clients' => 0]);
         }
 
-        $stats = Cache::remember("public-stats:{$tenantId}:v3", now()->addHour(), function () use ($tenantId) {
+        $stats = Cache::remember("public-stats:{$tenantId}:v4", now()->addHour(), function () use ($tenantId) {
             // "Domains managed" / "hosting accounts" counts everything we've
             // ever registered or provisioned for this tenant, including
             // since-cancelled ones — this is a track-record figure ("we've
@@ -38,16 +39,16 @@ class PublicStatsController extends Controller
             $allHosting = ClientSubscription::withoutGlobalScopes()->where('tenant_id', $tenantId)
                 ->whereHas('productService', fn ($q) => $q->whereIn('category', ['Web Hosting', 'Business E-mail']));
 
-            $domainClientIds = (clone $allDomains)->pluck('client_id');
-            $hostingClientIds = (clone $allHosting)->pluck('client_id');
-
             return [
                 'domains' => $allDomains->count(),
                 // Distinct clients, not subscription rows — a renewed or
                 // upgraded hosting account can leave behind more than one
                 // row for the same website.
-                'hosting_accounts' => $hostingClientIds->unique()->count(),
-                'clients' => $domainClientIds->merge($hostingClientIds)->unique()->count(),
+                'hosting_accounts' => (clone $allHosting)->pluck('client_id')->unique()->count(),
+                // Every client of this tenant, not just the ones with a
+                // domain or hosting subscription — many have VPS, dedicated
+                // servers, website design, payroll or other services instead.
+                'clients' => Client::withoutGlobalScopes()->where('tenant_id', $tenantId)->count(),
             ];
         });
 
