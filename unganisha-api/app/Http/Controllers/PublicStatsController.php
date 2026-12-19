@@ -27,21 +27,26 @@ class PublicStatsController extends Controller
             return response()->json(['domains' => 0, 'hosting_accounts' => 0, 'clients' => 0]);
         }
 
-        $stats = Cache::remember("public-stats:{$tenantId}", now()->addHour(), function () use ($tenantId) {
-            // Cancelled/transferred-out domains aren't "managed" by us anymore.
-            $activeDomains = Domain::withoutGlobalScopes()->where('tenant_id', $tenantId)
-                ->whereNotIn('status', ['cancelled', 'transferred_out']);
+        $stats = Cache::remember("public-stats:{$tenantId}:v3", now()->addHour(), function () use ($tenantId) {
+            // "Domains managed" / "hosting accounts" counts everything we've
+            // ever registered or provisioned for this tenant, including
+            // since-cancelled ones — this is a track-record figure ("we've
+            // worked with this many clients"), not a snapshot of what's
+            // currently live.
+            $allDomains = Domain::withoutGlobalScopes()->where('tenant_id', $tenantId);
 
-            $activeHosting = ClientSubscription::withoutGlobalScopes()->where('tenant_id', $tenantId)
-                ->whereIn('status', ['active', 'suspended'])
+            $allHosting = ClientSubscription::withoutGlobalScopes()->where('tenant_id', $tenantId)
                 ->whereHas('productService', fn ($q) => $q->whereIn('category', ['Web Hosting', 'Business E-mail']));
 
-            $domainClientIds = (clone $activeDomains)->pluck('client_id');
-            $hostingClientIds = (clone $activeHosting)->pluck('client_id');
+            $domainClientIds = (clone $allDomains)->pluck('client_id');
+            $hostingClientIds = (clone $allHosting)->pluck('client_id');
 
             return [
-                'domains' => $activeDomains->count(),
-                'hosting_accounts' => $activeHosting->count(),
+                'domains' => $allDomains->count(),
+                // Distinct clients, not subscription rows — a renewed or
+                // upgraded hosting account can leave behind more than one
+                // row for the same website.
+                'hosting_accounts' => $hostingClientIds->unique()->count(),
                 'clients' => $domainClientIds->merge($hostingClientIds)->unique()->count(),
             ];
         });
