@@ -51,6 +51,12 @@ const TEMPLATES: Record<string, { subject: string; body: string; sms_body: strin
     sms_body: '[Your announcement here]. Contact us for more info.',
     whatsapp_body: 'Dear Client,\n\n[Your announcement here]\n\nPlease feel free to reach out if you have any questions.',
   },
+  review_request: {
+    subject: "We'd Love Your Feedback!",
+    body: 'Dear Client,\n\nThank you for being our valued customer. If you have a moment, we would really appreciate it if you could share your experience with us by leaving a quick review:\n\n[Review Link]\n\nYour feedback helps us improve and helps other customers make informed decisions.\n\nThank you for your continued support!',
+    sms_body: 'Thank you for being our customer! Please share your experience by leaving a quick review: [Review Link]',
+    whatsapp_body: "Dear Client,\n\nThank you for being our valued customer. We'd love it if you could leave us a quick review: [Review Link]\n\nYour feedback means a lot to us!",
+  },
 };
 
 const templateOptions = [
@@ -59,6 +65,7 @@ const templateOptions = [
   { value: 'unavailability', label: 'Service Unavailability' },
   { value: 'holiday', label: 'Holiday Notice' },
   { value: 'general', label: 'General Announcement' },
+  { value: 'review_request', label: 'Request a Review' },
 ];
 
 export default function Broadcast() {
