@@ -101,6 +101,7 @@ Route::post('/auth/2fa/verify-login', [\App\Http\Controllers\Auth\TwoFactorAuthC
 Route::get('/public/branding', [\App\Http\Controllers\PublicBrandingController::class, 'show']);
 Route::get('/public/catalog', [\App\Http\Controllers\PublicCatalogController::class, 'show']);
 Route::get('/public/stats', [\App\Http\Controllers\PublicStatsController::class, 'show']);
+Route::get('/public/domains/showcase', [\App\Http\Controllers\PublicDomainShowcaseController::class, 'index']);
 
 // Public domain availability search for the moinfo.co.tz search box. Each hit
 // costs a live registry call, so it is throttled per IP.
