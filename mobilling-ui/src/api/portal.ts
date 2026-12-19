@@ -536,8 +536,11 @@ export interface PortalWhoisResult {
 export const portalWhoisDomain = (name: string) =>
   api.get<{ data: PortalWhoisResult }>('/portal/domains/whois', { params: { name } });
 
-export const portalOrderDomain = (data: { name: string; years: number; action: 'register' | 'transfer'; auth_info?: string }) =>
+export const portalOrderDomain = (data: { name: string; years: number; action: 'register' | 'transfer'; auth_info?: string; coupon_code?: string }) =>
   api.post('/portal/domains/order', data);
+
+export const validatePortalDomainCoupon = (code: string, tld: string, years: number, action: 'register' | 'transfer') =>
+  api.post<CouponValidateResult>('/portal/domains/coupons/validate', { code, tld, years, action });
 
 // ── Support Tickets ───────────────────────────────────────────────────────────
 

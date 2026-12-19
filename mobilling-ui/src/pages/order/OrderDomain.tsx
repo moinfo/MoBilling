@@ -7,10 +7,11 @@ import { useQuery, useMutation } from '@tanstack/react-query';
 import { notifications } from '@mantine/notifications';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  IconArrowLeft, IconSearch, IconCheck, IconX, IconAlertCircle, IconWorldWww,
+  IconArrowLeft, IconSearch, IconCheck, IconX, IconAlertCircle, IconWorldWww, IconTag,
 } from '@tabler/icons-react';
 import {
   getPortalDomainTlds, portalCheckDomain, portalOrderDomain, portalSuggestDomains,
+  validatePortalDomainCoupon,
 } from '../../api/portal';
 import { formatTsh } from '../../data/storefront';
 import DomainSuggestPanel from '../../components/DomainSuggestPanel';
@@ -27,6 +28,9 @@ export default function OrderDomain() {
   const [years, setYears] = useState(1);
   const [authInfo, setAuthInfo] = useState('');
   const [checked, setChecked] = useState<{ name: string; available: boolean } | null>(null);
+  const [coupon, setCoupon] = useState(searchParams.get('coupon') ?? '');
+  const [discount, setDiscount] = useState(0);
+  const [couponMsg, setCouponMsg] = useState<string | null>(null);
 
   const { data: tldRes, isLoading: tldsLoading } = useQuery({
     queryKey: ['portal-domain-tlds', 'domain'],
@@ -42,6 +46,24 @@ export default function OrderDomain() {
   const price = activeTld
     ? (action === 'register' ? activeTld.register_price : activeTld.transfer_price) * years
     : 0;
+  const total = Math.max(0, price - discount);
+
+  const resetCoupon = () => { setDiscount(0); setCouponMsg(null); };
+
+  const couponMutation = useMutation({
+    mutationFn: () => validatePortalDomainCoupon(coupon.trim(), activeTld!.tld, years, action),
+    onSuccess: (res: any) => {
+      const d = res.data;
+      setDiscount(d.valid ? Number(d.discount) : 0);
+      setCouponMsg(d.message);
+      notifications.show({ message: d.message, color: d.valid ? 'green' : 'red' });
+    },
+    onError: (e: any) => {
+      setDiscount(0);
+      setCouponMsg(e?.response?.data?.message ?? 'Could not check that code.');
+      notifications.show({ message: e?.response?.data?.message ?? 'Could not check that code.', color: 'red' });
+    },
+  });
 
   const checkMutation = useMutation({
     mutationFn: () => portalCheckDomain(domain.trim().toLowerCase()),
@@ -67,6 +89,7 @@ export default function OrderDomain() {
       years,
       action,
       auth_info: action === 'transfer' ? authInfo.trim() : undefined,
+      coupon_code: coupon.trim() || undefined,
     }),
     onSuccess: (res: any) => {
       notifications.show({
@@ -116,7 +139,7 @@ export default function OrderDomain() {
       <Paper withBorder p="lg" radius="md">
         <Radio.Group
           value={action}
-          onChange={(v) => { setAction(v as Action); setChecked(null); }}
+          onChange={(v) => { setAction(v as Action); setChecked(null); resetCoupon(); }}
           mb="md"
         >
           <Group gap="lg">
@@ -179,8 +202,34 @@ export default function OrderDomain() {
             min={activeTld.years_min}
             max={activeTld.years_max}
             value={years}
-            onChange={(v) => setYears(Number(v) || 1)}
+            onChange={(v) => { setYears(Number(v) || 1); resetCoupon(); }}
           />
+        )}
+
+        {activeTld && (
+          <>
+            <Divider my="md" label="Promo code" labelPosition="left" />
+            <Group align="flex-end" gap="sm">
+              <TextInput
+                style={{ flex: 1 }}
+                placeholder="Enter code"
+                value={coupon}
+                onChange={(e) => { setCoupon(e.currentTarget.value); resetCoupon(); }}
+                leftSection={<IconTag size={16} />}
+              />
+              <Button
+                variant="light"
+                onClick={() => couponMutation.mutate()}
+                loading={couponMutation.isPending}
+                disabled={!coupon.trim()}
+              >
+                Apply
+              </Button>
+            </Group>
+            {couponMsg && (
+              <Text size="sm" mt={6} c={discount > 0 ? 'green' : 'red'}>{couponMsg}</Text>
+            )}
+          </>
         )}
 
         {action === 'transfer' && (
@@ -197,9 +246,15 @@ export default function OrderDomain() {
         {activeTld && (
           <>
             <Divider my="md" />
+            {discount > 0 && (
+              <Group justify="space-between" mb={4}>
+                <Text c="green" size="sm">Promo discount</Text>
+                <Text c="green" size="sm">− {formatTsh(discount)}</Text>
+              </Group>
+            )}
             <Group justify="space-between">
               <Text fw={700}>Total</Text>
-              <Text fw={700} size="lg">{formatTsh(price)}</Text>
+              <Text fw={700} size="lg">{formatTsh(total)}</Text>
             </Group>
             <Text c="dimmed" size="xs" mt={4}>
               Excludes tax. Your invoice will show the exact amount.
