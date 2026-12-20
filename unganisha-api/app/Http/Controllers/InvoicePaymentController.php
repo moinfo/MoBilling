@@ -122,18 +122,27 @@ class InvoicePaymentController extends Controller
             ? $tenant->portalUrl('/portal/invoices')
             : $tenant->portalUrl("/pay/{$doc->id}");
 
-        $result = $pesapal->submitOrder(
-            $merchantRef,
-            $amount,
-            "Payment for {$doc->document_number}",
-            [
-                'email' => $doc->client?->email ?? '',
-                'phone' => $doc->client?->phone ?? '',
-                'first_name' => $doc->client?->name ?? '',
-                'last_name' => '',
-            ],
-            $callbackUrl
-        );
+        try {
+            $result = $pesapal->submitOrder(
+                $merchantRef,
+                $amount,
+                "Payment for {$doc->document_number}",
+                [
+                    'email' => $doc->client?->email ?? '',
+                    'phone' => $doc->client?->phone ?? '',
+                    'first_name' => $doc->client?->name ?? '',
+                    'last_name' => '',
+                ],
+                $callbackUrl
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Invoice checkout: Pesapal submitOrder failed', [
+                'document_id' => $doc->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json(['message' => 'Online payment is temporarily unavailable. Please try again shortly or use another payment method.'], 502);
+        }
 
         // Track the payment
         $payment = PesapalInvoicePayment::create([

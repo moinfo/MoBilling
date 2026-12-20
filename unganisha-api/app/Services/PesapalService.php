@@ -17,10 +17,19 @@ class PesapalService
             : config('pesapal.production_url');
     }
 
+    /**
+     * Pesapal's Cloudflare bot-protection blocks requests with no Accept
+     * header, which is Guzzle's default -- always send one.
+     */
+    private function http(): \Illuminate\Http\Client\PendingRequest
+    {
+        return Http::withHeaders(['Accept' => '*/*']);
+    }
+
     public function getToken(): string
     {
         return Cache::remember('pesapal_token', config('pesapal.token_cache_ttl', 240), function () {
-            $response = Http::post("{$this->baseUrl}/api/Auth/RequestToken", [
+            $response = $this->http()->post("{$this->baseUrl}/api/Auth/RequestToken", [
                 'consumer_key' => config('pesapal.consumer_key'),
                 'consumer_secret' => config('pesapal.consumer_secret'),
             ]);
@@ -36,7 +45,7 @@ class PesapalService
 
     public function registerIpn(string $url, string $type = 'GET'): array
     {
-        $response = Http::withToken($this->getToken())
+        $response = $this->http()->withToken($this->getToken())
             ->post("{$this->baseUrl}/api/URLSetup/RegisterIPN", [
                 'url' => $url,
                 'ipn_notification_type' => $type,
@@ -68,7 +77,7 @@ class PesapalService
 
         Log::info('Pesapal: submitting order', ['merchant_ref' => $merchantRef, 'amount' => $amount]);
 
-        $response = Http::withToken($this->getToken())
+        $response = $this->http()->withToken($this->getToken())
             ->post("{$this->baseUrl}/api/Transactions/SubmitOrderRequest", $payload);
 
         if (!$response->successful()) {
@@ -81,7 +90,7 @@ class PesapalService
 
     public function getTransactionStatus(string $orderTrackingId): array
     {
-        $response = Http::withToken($this->getToken())
+        $response = $this->http()->withToken($this->getToken())
             ->get("{$this->baseUrl}/api/Transactions/GetTransactionStatus", [
                 'orderTrackingId' => $orderTrackingId,
             ]);
