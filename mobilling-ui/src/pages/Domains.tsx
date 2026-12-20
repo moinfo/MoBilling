@@ -751,7 +751,13 @@ export default function Domains({ archiveMode = false }: { archiveMode?: boolean
                           )}
                         </Group>
                       </Table.Td>
-                      <Table.Td><Text size="sm">{d.client?.name ?? '—'}</Text></Table.Td>
+                      <Table.Td>
+                        {d.client ? (
+                          <Anchor size="sm" onClick={() => navigate(`/clients/${d.client!.id}`)}>{d.client.name}</Anchor>
+                        ) : (
+                          <Text size="sm">—</Text>
+                        )}
+                      </Table.Td>
                       <Table.Td>
                         {d.hosting_plans.length > 0 ? (
                           <Stack gap={4}>
