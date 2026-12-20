@@ -8,7 +8,7 @@ import { notifications } from '@mantine/notifications';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
-  IconShoppingCart, IconWorldWww, IconPackage, IconCheck, IconTicket,
+  IconShoppingCart, IconWorldWww, IconPackage, IconCheck, IconTicket, IconDiscount2,
 } from '@tabler/icons-react';
 import {
   getOrderCatalog, getOrderDomainTlds, getOrderDomainTldsForDomain, getOrderDomainAddons,
@@ -109,7 +109,10 @@ function ProductOrderForm({ clientId }: { clientId: string }) {
   const [productAddonIds, setProductAddonIds] = useState<string[]>([]);
   const [configSel, setConfigSel] = useState<Record<string, { choice_id?: string; quantity?: number; on?: boolean }>>({});
   const [couponCode, setCouponCode] = useState('');
-  const [couponInfo, setCouponInfo] = useState<{ valid: boolean; discount: number; message: string } | null>(null);
+  const [couponInfo, setCouponInfo] = useState<{ valid: boolean; discount: number; recurring?: boolean; message: string } | null>(null);
+  const [discountType, setDiscountType] = useState<'percent' | 'fixed'>('percent');
+  const [discountValue, setDiscountValue] = useState<number | ''>('');
+  const [discountNote, setDiscountNote] = useState('');
 
   const { data: catalogRes, isLoading } = useQuery({ queryKey: ['order-catalog'], queryFn: getOrderCatalog });
   const groups = catalogRes?.data?.data ?? [];
@@ -151,16 +154,11 @@ function ProductOrderForm({ clientId }: { clientId: string }) {
   }, [domain, tlds]);
 
   // Estimated total mirroring the server computation (server recomputes; this
-  // is display only).
-  const estimate = useMemo(() => {
-    if (!product) return 0;
-    let total = product.price;
-    if (needsDomain && domainMode !== 'existing' && tldRow) {
-      let domainTotal = (domainMode === 'register' ? tldRow.register_price : tldRow.transfer_price) * years;
-      if (domainMode === 'register' && product.free_domain) {
-        domainTotal = Math.max(domainTotal - tldRow.register_price, 0);
-      }
-      total += domainTotal;
+  // is display only). addonsAndOptionsTotal is the recurring part shared with
+  // the renewal estimate below (add-ons/options bill every cycle too).
+  const addonsAndOptionsTotal = useMemo(() => {
+    let total = 0;
+    if (needsDomain && domainMode !== 'existing') {
       total += domainAddons.filter((a) => domainAddonIds.includes(a.id) && !a.is_free)
         .reduce((s, a) => s + Number(a.price), 0);
     }
@@ -180,10 +178,52 @@ function ProductOrderForm({ clientId }: { clientId: string }) {
         }
       }
     }
+    return total;
+  }, [needsDomain, domainMode, domainAddons, domainAddonIds, productAddons, productAddonIds,
+      configGroups, configSel]);
+
+  // Subtotal after the promo code, before the staff discount — this is also
+  // the base the staff discount percentage is taken against.
+  const subtotalAfterCoupon = useMemo(() => {
+    if (!product) return 0;
+    let total = product.price;
+    if (needsDomain && domainMode !== 'existing' && tldRow) {
+      let domainTotal = (domainMode === 'register' ? tldRow.register_price : tldRow.transfer_price) * years;
+      if (domainMode === 'register' && product.free_domain) {
+        domainTotal = Math.max(domainTotal - tldRow.register_price, 0);
+      }
+      total += domainTotal;
+    }
+    total += addonsAndOptionsTotal;
     if (couponInfo?.valid) total -= couponInfo.discount;
     return Math.max(total, 0);
-  }, [product, needsDomain, domainMode, tldRow, years, domainAddons, domainAddonIds,
-      productAddons, productAddonIds, configGroups, configSel, couponInfo]);
+  }, [product, needsDomain, domainMode, tldRow, years, addonsAndOptionsTotal, couponInfo]);
+
+  const adminDiscountAmount = useMemo(() => {
+    if (!discountValue || discountValue <= 0) return 0;
+    const raw = discountType === 'fixed' ? discountValue : subtotalAfterCoupon * (discountValue / 100);
+    return Math.min(raw, subtotalAfterCoupon);
+  }, [discountType, discountValue, subtotalAfterCoupon]);
+
+  const estimate = Math.max(subtotalAfterCoupon - adminDiscountAmount, 0);
+
+  // What this will actually cost from the NEXT billing cycle onward: the
+  // staff discount is a one-time override and never recurs; a promo code
+  // only carries forward if it is marked recurring; and a bundled domain's
+  // free first year ends, so year 2 pays the normal registration/renewal
+  // price. Add-ons and config options bill every cycle, so they do carry over.
+  const renewalEstimate = useMemo(() => {
+    if (!product) return 0;
+    let total = product.price;
+    if (needsDomain && domainMode !== 'existing' && tldRow) {
+      total += domainMode === 'register' ? tldRow.register_price : tldRow.transfer_price;
+    }
+    total += addonsAndOptionsTotal;
+    if (couponInfo?.valid && couponInfo.recurring) total -= couponInfo.discount;
+    return Math.max(total, 0);
+  }, [product, needsDomain, domainMode, tldRow, addonsAndOptionsTotal, couponInfo]);
+
+  const showsRenewalDifference = !!product && renewalEstimate !== estimate;
 
   const checkCoupon = async () => {
     if (!couponCode.trim() || !productId) return;
@@ -215,6 +255,9 @@ function ProductOrderForm({ clientId }: { clientId: string }) {
         product_addon_ids: productAddonIds.length ? productAddonIds : undefined,
         config_options: config_options.length ? config_options : undefined,
         coupon_code: couponInfo?.valid ? couponCode.trim() : undefined,
+        admin_discount_type: discountValue ? discountType : undefined,
+        admin_discount_value: discountValue ? Number(discountValue) : undefined,
+        discount_note: discountValue && discountNote.trim() ? discountNote.trim() : undefined,
       });
     },
     onSuccess: (res) => {
@@ -411,11 +454,44 @@ function ProductOrderForm({ clientId }: { clientId: string }) {
                 <Text size="xs">{couponInfo.message}</Text>
               </Alert>
             )}
+            <Divider label="Staff discount" labelPosition="left" />
+            <Group gap="xs" align="flex-end">
+              <Select
+                label="Type" size="xs" w={90}
+                data={[{ value: 'percent', label: '%' }, { value: 'fixed', label: 'Tsh' }]}
+                value={discountType} onChange={(v) => setDiscountType((v as 'percent' | 'fixed') ?? 'percent')}
+                allowDeselect={false}
+              />
+              <NumberInput
+                label="Discount" size="xs" style={{ flex: 1 }}
+                leftSection={<IconDiscount2 size={14} />}
+                min={0} value={discountValue} onChange={(v) => setDiscountValue(v === '' ? '' : Number(v))}
+              />
+            </Group>
+            {!!discountValue && (
+              <TextInput
+                placeholder="Reason (optional, visible on the invoice)" size="xs"
+                value={discountNote} onChange={(e) => setDiscountNote(e.currentTarget.value)}
+              />
+            )}
             <Divider />
+            {adminDiscountAmount > 0 && (
+              <Group justify="space-between">
+                <Text size="sm" c="dimmed">Staff discount</Text>
+                <Text size="sm" c="dimmed">− {formatCurrency(adminDiscountAmount)}</Text>
+              </Group>
+            )}
             <Group justify="space-between">
               <Text fw={700}>Estimated total</Text>
               <Text fw={700}>{formatCurrency(estimate)}</Text>
             </Group>
+            {showsRenewalDifference && (
+              <Text size="xs" c="dimmed">
+                Renews at {formatCurrency(renewalEstimate)}
+                {product?.billing_cycle === 'yearly' ? ' next year' : ` / ${product?.billing_cycle}`}
+                {needsDomain && domainMode === 'register' && product?.free_domain ? ' — the first-year free domain ends' : ''}.
+              </Text>
+            )}
             <Button
               leftSection={<IconShoppingCart size={16} />}
               disabled={!productId || (needsDomain && !domain) || (domainMode === 'transfer' && !authInfo.trim())}

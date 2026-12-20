@@ -41,6 +41,9 @@ export interface PlaceOrderPayload {
   product_addon_ids?: string[];
   config_options?: OrderConfigOption[];
   coupon_code?: string;
+  admin_discount_type?: 'percent' | 'fixed';
+  admin_discount_value?: number;
+  discount_note?: string;
 }
 
 export interface PlaceOrderResult {

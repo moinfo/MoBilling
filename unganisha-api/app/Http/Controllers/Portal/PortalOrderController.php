@@ -270,6 +270,7 @@ class PortalOrderController extends Controller
             'valid'       => true,
             'discount'    => round($result['discount'], 2),
             'description' => $result['coupon']->description,
+            'recurring'   => (bool) $result['coupon']->recurring,
             'message'     => "Promo code applied — you save Tsh." . number_format($result['discount'], 2) . '.',
         ]);
     }
@@ -298,6 +299,12 @@ class PortalOrderController extends Controller
             'config_options.*.choice_id'  => 'nullable|uuid',
             'config_options.*.quantity'   => 'nullable|integer|min:1|max:10000',
             'coupon_code' => 'nullable|string|max:64',
+            // Staff-only manual discount (WHMCS-style "Add New Order" override).
+            // Validated for anyone, but only ever applied when $isStaff below —
+            // a portal client sending these fields gets silently ignored, not a free discount.
+            'admin_discount_type'  => 'required_with:admin_discount_value|nullable|in:percent,fixed',
+            'admin_discount_value' => 'nullable|numeric|min:0',
+            'discount_note'        => 'nullable|string|max:255',
         ]);
 
         $product = ProductService::withoutGlobalScopes()->find($data['product_service_id']);
@@ -515,6 +522,19 @@ class PortalOrderController extends Controller
             $grossBase = round($lineBase + $domainPrice + $addonsPrice + $productAddonsBase + $configBase, 2);
             $total = round($grossBase - $discount + $lineTax + $productAddonsTax + $configTax, 2);
 
+            // Staff-only manual discount: a flat rebate on top of the coupon,
+            // applied to the already-taxed total (not re-taxed) so a quick
+            // "knock Tsh X off this order" never has to reason about per-line
+            // tax splits. Portal self-service orders never reach this branch.
+            $adminDiscount = 0.0;
+            if ($isStaff && !empty($data['admin_discount_value'])) {
+                $adminDiscount = $data['admin_discount_type'] === 'fixed'
+                    ? (float) $data['admin_discount_value']
+                    : round($total * ((float) $data['admin_discount_value'] / 100), 2);
+                $adminDiscount = round(min($adminDiscount, $total), 2);
+                $total = round($total - $adminDiscount, 2);
+            }
+
             $document = Document::withoutGlobalScopes()->create([
                 'tenant_id'       => $tenantId,
                 'client_id'       => $clientId,
@@ -523,12 +543,13 @@ class PortalOrderController extends Controller
                 'date'            => now()->toDateString(),
                 'due_date'        => now()->toDateString(),
                 'subtotal'        => $grossBase,
-                'discount_amount' => $discount,
+                'discount_amount' => round($discount + $adminDiscount, 2),
                 'tax_amount'      => round($lineTax + $productAddonsTax + $configTax, 2),
                 'total'           => $total,
                 'status'          => 'sent',
                 'notes'           => ($isStaff ? 'Admin order: new subscription' : 'Portal order: new subscription')
-                                     . ($coupon ? " (promo {$coupon->code})" : ''),
+                                     . ($coupon ? " (promo {$coupon->code})" : '')
+                                     . ($adminDiscount > 0 ? ' (staff discount applied)' : ''),
             ]);
 
             $document->items()->create([
@@ -544,6 +565,18 @@ class PortalOrderController extends Controller
                 'tax_amount'         => round($lineTax, 2),
                 'total'              => round($netBase + $lineTax, 2),
             ]);
+
+            if ($adminDiscount > 0) {
+                $document->items()->create([
+                    'item_type'   => 'service',
+                    'description' => 'Staff discount' . (!empty($data['discount_note']) ? " — {$data['discount_note']}" : ''),
+                    'quantity'    => 1,
+                    'price'       => -$adminDiscount,
+                    'tax_percent' => 0,
+                    'tax_amount'  => 0,
+                    'total'       => -$adminDiscount,
+                ]);
+            }
 
             foreach ($productAddons as $addon) {
                 $addonTax = round((float) $addon->price * ((float) ($addon->tax_percent ?? 0) / 100), 2);
@@ -614,6 +647,19 @@ class PortalOrderController extends Controller
                         'addons'            => $addons->pluck('name')->values()->all(),
                     ],
                 ]);
+            }
+
+            // Audit trail for the staff discount (who/how much/why).
+            if ($adminDiscount > 0) {
+                $meta = $subscription->metadata ?? [];
+                $meta['admin_discount'] = [
+                    'type'      => $data['admin_discount_type'],
+                    'value'     => (float) $data['admin_discount_value'],
+                    'amount'    => round($adminDiscount, 2),
+                    'note'      => $data['discount_note'] ?? null,
+                    'staff_id'  => $user->id,
+                ];
+                $subscription->update(['metadata' => $meta]);
             }
 
             // Paid product add-ons: remember what was ordered so payment

@@ -603,6 +603,7 @@ export interface CouponValidateResult {
   valid: boolean;
   discount: number;
   description?: string | null;
+  recurring?: boolean;
   message: string;
 }
 
