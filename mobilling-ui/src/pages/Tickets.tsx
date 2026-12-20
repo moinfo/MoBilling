@@ -41,6 +41,16 @@ export default function Tickets() {
   const { data: statsData } = useQuery({ queryKey: ['ticket-stats'], queryFn: getTicketStats });
   const stats = statsData?.data;
 
+  const qc = useQueryClient();
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ['tickets'] });
+    qc.invalidateQueries({ queryKey: ['ticket-stats'] });
+  };
+  const listStatusMutation = useMutation({
+    mutationFn: (vars: { id: string; status: 'open' | 'closed' }) => setTicketStatus(vars.id, vars.status),
+    onSuccess: invalidate,
+  });
+
   return (
     <Stack>
       <Group justify="space-between">
@@ -84,6 +94,7 @@ export default function Tickets() {
                   <Table.Th>Assigned</Table.Th>
                   <Table.Th>Last activity</Table.Th>
                   <Table.Th>Status</Table.Th>
+                  {can('tickets.manage') && <Table.Th />}
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
@@ -112,6 +123,17 @@ export default function Tickets() {
                         </Text>
                       </Table.Td>
                       <Table.Td><Badge size="sm" color={meta.color} variant="light">{meta.label}</Badge></Table.Td>
+                      {can('tickets.manage') && (
+                        <Table.Td onClick={(e) => e.stopPropagation()}>
+                          <Button
+                            size="xs" variant="subtle" color={t.status === 'closed' ? 'green' : 'gray'}
+                            loading={listStatusMutation.isPending && listStatusMutation.variables?.id === t.id}
+                            onClick={() => listStatusMutation.mutate({ id: t.id, status: t.status === 'closed' ? 'open' : 'closed' })}
+                          >
+                            {t.status === 'closed' ? 'Reopen' : 'Close'}
+                          </Button>
+                        </Table.Td>
+                      )}
                     </Table.Tr>
                   );
                 })}
