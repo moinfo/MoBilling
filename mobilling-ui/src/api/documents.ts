@@ -51,6 +51,9 @@ export interface Document {
   status: string;
   overdue_stage: string | null;
   reminder_count: number;
+  /** Total unpaid invoices (sent/overdue/partial) for this client across the
+   * whole account — not just this page/date range. Invoices only. */
+  client_unpaid_count?: number;
   paid_amount: number;
   balance_due: number;
   items: DocumentItem[];
@@ -103,7 +106,7 @@ export interface DocumentFormData {
   items: DocumentItem[];
 }
 
-export const getDocuments = (params?: { type?: string; search?: string; page?: number; status?: string; per_page?: number; date_from?: string; date_to?: string; client_id?: string; followup?: 'overdue' }) =>
+export const getDocuments = (params?: { type?: string; search?: string; page?: number; status?: string; per_page?: number; date_from?: string; date_to?: string; client_id?: string; followup?: 'overdue'; sort?: 'client' }) =>
   api.get('/documents', { params });
 
 export interface DocumentStats { draft: number; unpaid: number; overdue: number; paid: number }

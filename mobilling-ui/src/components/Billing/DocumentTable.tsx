@@ -147,7 +147,16 @@ export default function DocumentTable({ documents, onView, onEdit, onDelete, onR
               <Table.Td c="dimmed" maw={220} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {doc.items?.[0]?.description || doc.notes || '—'}
               </Table.Td>
-              <Table.Td td={isCancelled ? 'line-through' : undefined}>{doc.client?.name || '—'}</Table.Td>
+              <Table.Td td={isCancelled ? 'line-through' : undefined}>
+                <Group gap={6} wrap="nowrap">
+                  <Text size="sm">{doc.client?.name || '—'}</Text>
+                  {!!doc.client_unpaid_count && doc.client_unpaid_count > 1 && (
+                    <Tooltip label={`${doc.client_unpaid_count} unpaid invoices for this client`}>
+                      <Badge size="xs" color="red" variant="light" circle>{doc.client_unpaid_count}</Badge>
+                    </Tooltip>
+                  )}
+                </Group>
+              </Table.Td>
               <Table.Td>{formatDate(doc.date)}</Table.Td>
               <Table.Td td={isCancelled ? 'line-through' : undefined}>{formatCurrency(doc.total)}</Table.Td>
               <Table.Td>

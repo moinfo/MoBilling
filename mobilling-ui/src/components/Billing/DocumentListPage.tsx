@@ -55,6 +55,7 @@ export default function DocumentListPage({ type, title }: Props) {
   const [dueDateDoc, setDueDateDoc] = useState<Document | null>(null);
   const [newDueDate, setNewDueDate] = useState<Date | null>(null);
   const [followupOverdueOnly, setFollowupOverdueOnly] = useState(searchParams.get('followup') === 'overdue');
+  const [groupByClient, setGroupByClient] = useState(searchParams.get('sort') === 'client');
   const [followupDoc, setFollowupDoc] = useState<Document | null>(null);
 
   // Auto-open preview from URL query param (?preview=documentId) — watches searchParams
@@ -78,9 +79,10 @@ export default function DocumentListPage({ type, title }: Props) {
     const next = new URLSearchParams(searchParams);
     if (statusFilter !== 'all') next.set('status', statusFilter); else next.delete('status');
     if (type === 'invoice' && followupOverdueOnly) next.set('followup', 'overdue'); else next.delete('followup');
+    if (type === 'invoice' && groupByClient) next.set('sort', 'client'); else next.delete('sort');
     if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [statusFilter, followupOverdueOnly, type]);
+  }, [statusFilter, followupOverdueOnly, groupByClient, type]);
 
   // Selection state for merge
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -99,7 +101,7 @@ export default function DocumentListPage({ type, title }: Props) {
     : statusFilter; // 'paid', 'overdue', 'draft'
 
   const { data: docsData, isLoading } = useQuery({
-    queryKey: ['documents', type, debouncedSearch, page, statusParam, dateFrom, dateTo, followupOverdueOnly],
+    queryKey: ['documents', type, debouncedSearch, page, statusParam, dateFrom, dateTo, followupOverdueOnly, groupByClient],
     queryFn: () => getDocuments({
       type,
       search: debouncedSearch || undefined,
@@ -108,6 +110,7 @@ export default function DocumentListPage({ type, title }: Props) {
       date_from: dateFrom || undefined,
       date_to: dateTo || undefined,
       followup: isInvoice && followupOverdueOnly ? 'overdue' : undefined,
+      sort: isInvoice && groupByClient ? 'client' : undefined,
     }),
   });
 
@@ -504,6 +507,16 @@ export default function DocumentListPage({ type, title }: Props) {
               onChange={(v) => { setFollowupOverdueOnly(v); setPage(1); }}
             >
               Overdue follow-ups
+            </Chip>
+          )}
+          {isInvoice && (
+            <Chip
+              size="sm"
+              color="blue"
+              checked={groupByClient}
+              onChange={(v) => { setGroupByClient(v); setPage(1); }}
+            >
+              Group by client
             </Chip>
           )}
         </Group>

@@ -102,10 +102,31 @@ class DocumentController extends Controller
                     ->withoutGlobalScopes()
                     ->whereColumn('communication_logs.client_id', 'documents.client_id')
                     ->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(communication_logs.metadata, '$.document_id')) = documents.id"),
+                // How many unpaid invoices this client has IN TOTAL (not just
+                // within the current date range/page) — so staff calling about
+                // one invoice immediately see if there are others to collect.
+                'client_unpaid_count' => DB::table('documents as unpaid_count')
+                    ->selectRaw('COUNT(*)')
+                    ->where('unpaid_count.tenant_id', $request->user()->tenant_id)
+                    ->where('unpaid_count.type', 'invoice')
+                    ->whereIn('unpaid_count.status', ['sent', 'overdue', 'partial'])
+                    ->whereColumn('unpaid_count.client_id', 'documents.client_id'),
             ]);
         }
 
-        $page = $query->orderByDesc('created_at')->paginate($request->per_page ?? 20);
+        // "Group by client" (Invoices page): same client's invoices listed
+        // together — e.g. before a collections call, so staff see every
+        // outstanding invoice for that client at a glance instead of them
+        // being scattered across the usual newest-first order.
+        if ($request->get('sort') === 'client') {
+            $query->orderBy(
+                DB::table('clients')->select('name')->whereColumn('clients.id', 'documents.client_id'),
+            )->orderByDesc('created_at');
+        } else {
+            $query->orderByDesc('created_at');
+        }
+
+        $page = $query->paginate($request->per_page ?? 20);
 
         // Domain/hosting expiry snapshot per client, so staff can see straight from the
         // invoice list whether a domain/hosting renewal is coming up or already overdue,
