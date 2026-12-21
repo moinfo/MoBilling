@@ -14,6 +14,12 @@ use Illuminate\Console\Command;
  * way site-health:check is. A domain that already has an outstanding
  * (pending) task is left alone — we don't pile up tasks faster than staff
  * can clear them; the task just shows as more overdue in the UI.
+ *
+ * A domain's FIRST-ever task is spread across the days left in the CURRENT
+ * calendar month (not a fixed 10-day window) so the whole backlog is always
+ * due before the month turns over — see DomainReviewController::schedule().
+ * Because "days left in the month" is recomputed fresh every run, this
+ * re-paces itself automatically on the 1st of each new month.
  */
 class GenerateDomainReviews extends Command
 {
@@ -51,13 +57,16 @@ class GenerateDomainReviews extends Command
                     // A domain's FIRST-ever task would otherwise land "due
                     // today" for every domain at once (confirmed live: 251
                     // domains all dumped on staff the same day) — spread
-                    // first tasks over the next 10 days via a stable per-
-                    // domain offset instead. Once a domain has a real review
-                    // history, completions naturally happen on different
-                    // days anyway, so later cycles don't need this.
+                    // first tasks over the days remaining in the current
+                    // month via a stable per-domain offset instead, so the
+                    // backlog always finishes before the month rolls over.
+                    // Once a domain has a real review history, completions
+                    // naturally happen on different days anyway, so later
+                    // cycles don't need this.
+                    $daysLeftInMonth = max(now()->daysInMonth - now()->day + 1, 1);
                     $dueDate = $latest
                         ? now()->toDateString()
-                        : now()->addDays(crc32($domain->id) % self::REVIEW_EVERY_DAYS)->toDateString();
+                        : now()->addDays(crc32($domain->id) % $daysLeftInMonth)->toDateString();
 
                     DomainReview::create([
                         'tenant_id' => $domain->tenant_id,

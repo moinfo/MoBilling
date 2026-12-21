@@ -5,30 +5,39 @@ import {
 } from '@mantine/core';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { notifications } from '@mantine/notifications';
-import { IconServerBolt, IconCheck, IconFlag, IconSend, IconExternalLink } from '@tabler/icons-react';
+import { IconServerBolt, IconCheck, IconFlag, IconSend, IconExternalLink, IconCalendar, IconX } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import {
   getSiteHealth, getSiteHealthStats, notifySiteHealthClient, SiteHealthRow, FAULT_LABELS,
 } from '../api/siteHealth';
 import {
-  getDomainReviews, getDomainReviewStats, markDomainReviewOk, flagDomainReview, DomainReviewRow,
+  getDomainReviews, getDomainReviewStats, getDomainReviewSchedule, markDomainReviewOk, flagDomainReview, DomainReviewRow,
 } from '../api/domainReviews';
 import { usePermissions } from '../hooks/usePermissions';
 
 export default function SiteHealth() {
+  const [tab, setTab] = useState<string | null>('monitoring');
+  const [scheduleDueDate, setScheduleDueDate] = useState<string | null>(null);
+
   return (
     <Stack>
       <Title order={2}>
         <Group gap="xs"><IconServerBolt size={22} /> Site Health</Group>
       </Title>
 
-      <Tabs defaultValue="monitoring" keepMounted={false}>
+      <Tabs value={tab} onChange={setTab} keepMounted={false}>
         <Tabs.List>
           <Tabs.Tab value="monitoring">Automated Monitoring</Tabs.Tab>
           <Tabs.Tab value="reviews">Manual Content Reviews</Tabs.Tab>
+          <Tabs.Tab value="schedule" leftSection={<IconCalendar size={14} />}>Review Schedule</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="monitoring" pt="md"><MonitoringTab /></Tabs.Panel>
-        <Tabs.Panel value="reviews" pt="md"><ReviewsTab /></Tabs.Panel>
+        <Tabs.Panel value="reviews" pt="md">
+          <ReviewsTab dueDateFilter={scheduleDueDate} onClearDueDateFilter={() => setScheduleDueDate(null)} />
+        </Tabs.Panel>
+        <Tabs.Panel value="schedule" pt="md">
+          <ScheduleTab onPickDay={(date) => { setScheduleDueDate(date); setTab('reviews'); }} />
+        </Tabs.Panel>
       </Tabs>
     </Stack>
   );
@@ -167,9 +176,68 @@ function NotifyClientModal({ row, onClose }: { row: SiteHealthRow | null; onClos
   );
 }
 
+// ── Review Schedule ───────────────────────────────────────────────────────
+
+function ScheduleTab({ onPickDay }: { onPickDay: (date: string) => void }) {
+  const { data, isLoading } = useQuery({ queryKey: ['domain-review-schedule'], queryFn: getDomainReviewSchedule });
+  const s = data?.data;
+
+  return (
+    <Stack>
+      <Text size="sm" c="dimmed">
+        {s ? (
+          <>
+            <strong>{s.month}</strong> — {s.days_remaining} day(s) left. {s.total_pending_this_month} review(s) are
+            scheduled to be done before the month ends. A new month's schedule builds itself automatically once
+            it starts — new domains are spread across whatever days are left then.
+          </>
+        ) : 'Loading…'}
+      </Text>
+
+      {isLoading ? (
+        <Center py="xl"><Loader /></Center>
+      ) : (
+        <Paper withBorder radius="md">
+          <Table highlightOnHover>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Day</Table.Th>
+                <Table.Th>Reviews due</Table.Th>
+                <Table.Th />
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {s?.days.map((d) => (
+                <Table.Tr key={d.date} bg={d.is_today ? 'var(--mantine-color-blue-light)' : undefined}>
+                  <Table.Td>
+                    <Text size="sm" fw={d.is_today ? 600 : 400}>{d.label}</Text>
+                  </Table.Td>
+                  <Table.Td>
+                    <Group gap={6}>
+                      <Badge color={d.count > 0 ? 'blue' : 'gray'} variant="light">{d.count}</Badge>
+                      {d.overdue_included > 0 && (
+                        <Badge size="xs" color="red" variant="light">{d.overdue_included} overdue included</Badge>
+                      )}
+                    </Group>
+                  </Table.Td>
+                  <Table.Td>
+                    {d.count > 0 && (
+                      <Button size="xs" variant="subtle" onClick={() => onPickDay(d.date)}>View</Button>
+                    )}
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Paper>
+      )}
+    </Stack>
+  );
+}
+
 // ── Manual Content Reviews ───────────────────────────────────────────────
 
-function ReviewsTab() {
+function ReviewsTab({ dueDateFilter, onClearDueDateFilter }: { dueDateFilter?: string | null; onClearDueDateFilter?: () => void }) {
   const { can } = usePermissions();
   const [status, setStatus] = useState('pending');
   const [page, setPage] = useState(1);
@@ -182,8 +250,8 @@ function ReviewsTab() {
   const stats = statsData?.data;
 
   const { data, isLoading } = useQuery({
-    queryKey: ['domain-reviews', status, page, showAll],
-    queryFn: () => getDomainReviews({ status, page, due: showAll ? 'all' : undefined }),
+    queryKey: ['domain-reviews', status, page, showAll, dueDateFilter],
+    queryFn: () => getDomainReviews({ status, page, due: showAll ? 'all' : undefined, due_date: dueDateFilter ?? undefined }),
   });
   const rows = data?.data?.data?.data ?? [];
   const lastPage = data?.data?.data?.last_page ?? 1;
@@ -220,9 +288,15 @@ function ReviewsTab() {
           size="xs" w={160} value={status} onChange={(v) => { setStatus(v ?? 'pending'); setPage(1); }}
           data={[{ value: 'pending', label: 'Pending' }, { value: 'ok', label: 'OK' }, { value: 'flagged', label: 'Flagged' }]}
         />
-        {status === 'pending' && (
+        {dueDateFilter ? (
+          <Badge size="lg" variant="light" color="blue" rightSection={
+            <IconX size={12} style={{ cursor: 'pointer' }} onClick={() => { onClearDueDateFilter?.(); setPage(1); }} />
+          }>
+            Due {dayjs(dueDateFilter).format('D MMM YYYY')}
+          </Badge>
+        ) : status === 'pending' && (
           <Button size="xs" variant="subtle" onClick={() => { setShowAll((v) => !v); setPage(1); }}>
-            {showAll ? "Show today's queue only" : 'Show all upcoming (next ~10 days)'}
+            {showAll ? "Show today's queue only" : 'Show all upcoming this month'}
           </Button>
         )}
       </Group>

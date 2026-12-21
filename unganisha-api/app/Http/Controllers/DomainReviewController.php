@@ -25,10 +25,13 @@ class DomainReviewController extends Controller
 
         $query->where('status', $request->get('status', 'pending'));
 
-        // Default view: today's actual workload (due or overdue), not the
-        // whole ~10-day-out backlog — staff need a daily number to work
-        // through, not 250 items dumped on them at once.
-        if ($request->get('status', 'pending') === 'pending' && $request->get('due') !== 'all') {
+        if ($request->filled('due_date')) {
+            // Drilling into one day from the Schedule tab.
+            $query->whereDate('due_date', $request->get('due_date'));
+        } elseif ($request->get('status', 'pending') === 'pending' && $request->get('due') !== 'all') {
+            // Default view: today's actual workload (due or overdue), not the
+            // whole month's backlog — staff need a daily number to work
+            // through, not 250 items dumped on them at once.
             $query->where('due_date', '<=', now()->toDateString());
         }
 
@@ -59,6 +62,49 @@ class DomainReviewController extends Controller
             'due_today' => DomainReview::where('status', 'pending')->whereDate('due_date', now()->toDateString())->count(),
             'overdue'   => DomainReview::where('status', 'pending')->where('due_date', '<', now()->startOfDay())->count(),
             'flagged'   => DomainReview::where('status', 'flagged')->count(),
+        ]);
+    }
+
+    /**
+     * Day-by-day plan for the rest of the current calendar month: how many
+     * reviews are due each remaining day, so staff see a sustainable daily
+     * quota instead of just a total. Resets itself every month — once the
+     * 1st arrives, domains:generate-reviews spreads new first-time tasks
+     * across the new month's days again (see GenerateDomainReviews).
+     */
+    public function schedule()
+    {
+        $today = now()->startOfDay();
+        $monthEnd = now()->endOfMonth()->startOfDay();
+
+        $counts = DomainReview::where('status', 'pending')
+            ->whereBetween('due_date', [$today->toDateString(), $monthEnd->toDateString()])
+            ->selectRaw('due_date, COUNT(*) as count')
+            ->groupBy('due_date')
+            ->get()
+            ->keyBy(fn ($r) => $r->due_date->toDateString());
+
+        $overdue = DomainReview::where('status', 'pending')->where('due_date', '<', $today->toDateString())->count();
+
+        $days = [];
+        $cursor = $today->copy();
+        while ($cursor->lte($monthEnd)) {
+            $date = $cursor->toDateString();
+            $days[] = [
+                'date'             => $date,
+                'label'            => $cursor->isToday() ? 'Today' : $cursor->format('D, j M'),
+                'is_today'         => $cursor->isToday(),
+                'count'            => (int) ($counts[$date]->count ?? 0) + ($cursor->isToday() ? $overdue : 0),
+                'overdue_included' => $cursor->isToday() ? $overdue : 0,
+            ];
+            $cursor->addDay();
+        }
+
+        return response()->json([
+            'month'                    => $today->format('F Y'),
+            'days_remaining'           => $today->diffInDays($monthEnd) + 1,
+            'total_pending_this_month' => array_sum(array_column($days, 'count')),
+            'days'                     => $days,
         ]);
     }
 

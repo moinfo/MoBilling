@@ -988,8 +988,9 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'tenant'])->group(function ()
     Route::middleware('permission:site_health.read')->group(function () {
         Route::get('/site-health',       [\App\Http\Controllers\SiteHealthController::class, 'index']);
         Route::get('/site-health/stats', [\App\Http\Controllers\SiteHealthController::class, 'stats']);
-        Route::get('/domain-reviews',       [\App\Http\Controllers\DomainReviewController::class, 'index']);
-        Route::get('/domain-reviews/stats', [\App\Http\Controllers\DomainReviewController::class, 'stats']);
+        Route::get('/domain-reviews',          [\App\Http\Controllers\DomainReviewController::class, 'index']);
+        Route::get('/domain-reviews/stats',    [\App\Http\Controllers\DomainReviewController::class, 'stats']);
+        Route::get('/domain-reviews/schedule', [\App\Http\Controllers\DomainReviewController::class, 'schedule']);
     });
     Route::middleware('permission:site_health.manage')->group(function () {
         Route::post('/site-health/{hostingAccountHealth}/notify-client', [\App\Http\Controllers\SiteHealthController::class, 'notifyClient']);
