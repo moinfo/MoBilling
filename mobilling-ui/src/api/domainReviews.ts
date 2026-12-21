@@ -13,11 +13,11 @@ export interface DomainReviewRow {
   ticket: { id: string; ticket_number: string; status: string } | null;
 }
 
-export const getDomainReviews = (params?: { status?: string; page?: number; per_page?: number }) =>
+export const getDomainReviews = (params?: { status?: string; page?: number; per_page?: number; due?: 'all' }) =>
   api.get<{ data: { data: DomainReviewRow[]; current_page: number; last_page: number } }>('/domain-reviews', { params });
 
 export const getDomainReviewStats = () =>
-  api.get<{ pending: number; overdue: number; flagged: number }>('/domain-reviews/stats');
+  api.get<{ pending: number; due_today: number; overdue: number; flagged: number }>('/domain-reviews/stats');
 
 export const markDomainReviewOk = (id: string, notes?: string) =>
   api.post<{ data: DomainReviewRow }>(`/domain-reviews/${id}/ok`, { notes });

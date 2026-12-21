@@ -25,6 +25,13 @@ class DomainReviewController extends Controller
 
         $query->where('status', $request->get('status', 'pending'));
 
+        // Default view: today's actual workload (due or overdue), not the
+        // whole ~10-day-out backlog — staff need a daily number to work
+        // through, not 250 items dumped on them at once.
+        if ($request->get('status', 'pending') === 'pending' && $request->get('due') !== 'all') {
+            $query->where('due_date', '<=', now()->toDateString());
+        }
+
         $page = $query->orderBy('due_date')->paginate($request->get('per_page', 30));
 
         $page->getCollection()->transform(fn (DomainReview $r) => [
@@ -48,9 +55,10 @@ class DomainReviewController extends Controller
     public function stats()
     {
         return response()->json([
-            'pending' => DomainReview::where('status', 'pending')->count(),
-            'overdue' => DomainReview::where('status', 'pending')->where('due_date', '<', now()->startOfDay())->count(),
-            'flagged' => DomainReview::where('status', 'flagged')->count(),
+            'pending'   => DomainReview::where('status', 'pending')->count(),
+            'due_today' => DomainReview::where('status', 'pending')->whereDate('due_date', now()->toDateString())->count(),
+            'overdue'   => DomainReview::where('status', 'pending')->where('due_date', '<', now()->startOfDay())->count(),
+            'flagged'   => DomainReview::where('status', 'flagged')->count(),
         ]);
     }
 

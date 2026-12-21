@@ -48,10 +48,21 @@ class GenerateDomainReviews extends Command
                         continue; // reviewed recently enough
                     }
 
+                    // A domain's FIRST-ever task would otherwise land "due
+                    // today" for every domain at once (confirmed live: 251
+                    // domains all dumped on staff the same day) — spread
+                    // first tasks over the next 10 days via a stable per-
+                    // domain offset instead. Once a domain has a real review
+                    // history, completions naturally happen on different
+                    // days anyway, so later cycles don't need this.
+                    $dueDate = $latest
+                        ? now()->toDateString()
+                        : now()->addDays(crc32($domain->id) % self::REVIEW_EVERY_DAYS)->toDateString();
+
                     DomainReview::create([
                         'tenant_id' => $domain->tenant_id,
                         'domain_id' => $domain->id,
-                        'due_date'  => now()->toDateString(),
+                        'due_date'  => $dueDate,
                         'status'    => 'pending',
                     ]);
                     $created++;

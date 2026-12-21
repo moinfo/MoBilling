@@ -176,12 +176,14 @@ function ReviewsTab() {
   const [flagRow, setFlagRow] = useState<DomainReviewRow | null>(null);
   const qc = useQueryClient();
 
+  const [showAll, setShowAll] = useState(false);
+
   const { data: statsData } = useQuery({ queryKey: ['domain-review-stats'], queryFn: getDomainReviewStats });
   const stats = statsData?.data;
 
   const { data, isLoading } = useQuery({
-    queryKey: ['domain-reviews', status, page],
-    queryFn: () => getDomainReviews({ status, page }),
+    queryKey: ['domain-reviews', status, page, showAll],
+    queryFn: () => getDomainReviews({ status, page, due: showAll ? 'all' : undefined }),
   });
   const rows = data?.data?.data?.data ?? [];
   const lastPage = data?.data?.data?.last_page ?? 1;
@@ -205,17 +207,25 @@ function ReviewsTab() {
       </Text>
 
       {stats && (
-        <SimpleGrid cols={{ base: 3 }}>
-          <StatBadge color="blue" label="Pending" value={stats.pending} active={status === 'pending'} onClick={() => { setStatus('pending'); setPage(1); }} />
-          <StatBadge color="red" label="Overdue" value={stats.overdue} active={false} onClick={() => { setStatus('pending'); setPage(1); }} />
+        <SimpleGrid cols={{ base: 4 }}>
+          <StatBadge color="teal" label="Due today" value={stats.due_today} active={status === 'pending' && !showAll} onClick={() => { setStatus('pending'); setShowAll(false); setPage(1); }} />
+          <StatBadge color="blue" label="Pending (all upcoming)" value={stats.pending} active={status === 'pending' && showAll} onClick={() => { setStatus('pending'); setShowAll(true); setPage(1); }} />
+          <StatBadge color="red" label="Overdue" value={stats.overdue} active={false} onClick={() => { setStatus('pending'); setShowAll(false); setPage(1); }} />
           <StatBadge color="orange" label="Flagged" value={stats.flagged} active={status === 'flagged'} onClick={() => { setStatus((s) => (s === 'flagged' ? 'pending' : 'flagged')); setPage(1); }} />
         </SimpleGrid>
       )}
 
-      <Select
-        size="xs" w={160} value={status} onChange={(v) => { setStatus(v ?? 'pending'); setPage(1); }}
-        data={[{ value: 'pending', label: 'Pending' }, { value: 'ok', label: 'OK' }, { value: 'flagged', label: 'Flagged' }]}
-      />
+      <Group gap="sm">
+        <Select
+          size="xs" w={160} value={status} onChange={(v) => { setStatus(v ?? 'pending'); setPage(1); }}
+          data={[{ value: 'pending', label: 'Pending' }, { value: 'ok', label: 'OK' }, { value: 'flagged', label: 'Flagged' }]}
+        />
+        {status === 'pending' && (
+          <Button size="xs" variant="subtle" onClick={() => { setShowAll((v) => !v); setPage(1); }}>
+            {showAll ? "Show today's queue only" : 'Show all upcoming (next ~10 days)'}
+          </Button>
+        )}
+      </Group>
 
       {isLoading ? (
         <Center py="xl"><Loader /></Center>
