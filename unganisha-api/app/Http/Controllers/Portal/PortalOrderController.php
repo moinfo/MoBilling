@@ -59,6 +59,9 @@ class PortalOrderController extends Controller
         $products = ProductService::withoutGlobalScopes()
             ->where('tenant_id', $tenantId)
             ->where('is_active', true)
+            // withoutGlobalScopes() above also lifts the soft-delete scope — an
+            // archived (deleted) product must not resurface in the catalog.
+            ->whereNull('deleted_at')
             ->when(!$isStaff, fn ($q) => $q->where('portal_visible', true))
             // Linode Server products are billed manually by staff — never in the self-order catalog.
             ->where(fn ($q) => $q->whereNull('provisioning_type')->orWhere('provisioning_type', '!=', 'linode'))
@@ -246,7 +249,7 @@ class PortalOrderController extends Controller
         $data = $request->validate([
             'code'               => 'required|string|max:64',
             'product_service_id' => ['required', 'uuid',
-                Rule::exists('product_services', 'id')->where('tenant_id', $tenantId)->where('is_active', true)],
+                Rule::exists('product_services', 'id')->where('tenant_id', $tenantId)->where('is_active', true)->whereNull('deleted_at')],
         ]);
 
         $product = ProductService::withoutGlobalScopes()
@@ -285,7 +288,7 @@ class PortalOrderController extends Controller
 
         $data = $request->validate([
             'product_service_id' => ['required', 'uuid',
-                Rule::exists('product_services', 'id')->where('tenant_id', $tenantId)->where('is_active', true)],
+                Rule::exists('product_services', 'id')->where('tenant_id', $tenantId)->where('is_active', true)->whereNull('deleted_at')],
             'label'       => 'nullable|string|max:255',
             'domain_mode' => 'nullable|in:register,transfer,existing',
             'auth_info'   => 'required_if:domain_mode,transfer|nullable|string|max:255',

@@ -25,13 +25,13 @@ class RetryHostingAccountProvisioning extends BaseHostingJob
 
     public function handle(): void
     {
-        $account = $this->account->fresh(['subscription.productService', 'subscription.client']);
+        $account = $this->account->fresh(['subscription.client']);
         if (!$account || $account->status !== 'failed') {
             return; // already retried/resolved since this was dispatched
         }
 
         $sub = $account->subscription;
-        $product = $sub?->productService;
+        $product = $sub?->productService()->withTrashed()->first();
         $password = Str::password(20, symbols: false) . '#9a'; // cPanel-safe strength
 
         $account->update(['status' => 'pending']);

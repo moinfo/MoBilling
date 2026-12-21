@@ -23,7 +23,14 @@ class ClientSubscriptionObserver
             return;
         }
 
-        $product = $sub->productService;
+        // withTrashed(): a product can be archived (soft-deleted) after a
+        // subscription already references it — that subscription must keep
+        // provisioning/suspending normally, not silently no-op because the
+        // plain relation hides soft-deleted rows. Confirmed live: a hosting
+        // order on 2026-12-21 against an already-deleted product never
+        // provisioned anything, with no log line at all, because this used
+        // to return null here and hit the early `return` below.
+        $product = $sub->productService()->withTrashed()->first();
 
         // Linode Server products are MANUAL, billing-only: a status change only changes
         // billing state. We deliberately do NOT touch the Linode server (no shutdown/

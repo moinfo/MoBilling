@@ -28,7 +28,9 @@ class SubscriptionActivationService
         $fallbackProductIds = $logs->whereNull('client_subscription_id')->pluck('product_service_id')->unique()->values();
 
         $subscriptions = ClientSubscription::withoutGlobalScopes()
-            ->with('productService')
+            // withTrashed(): an archived product must not block a renewal's
+            // billing-cycle lookup below — see ClientSubscriptionObserver.
+            ->with(['productService' => fn ($q) => $q->withTrashed()])
             ->where('client_id', $document->client_id)
             ->whereIn('status', ['pending', 'suspended', 'active'])
             ->where(function ($q) use ($subscriptionIds, $fallbackProductIds) {

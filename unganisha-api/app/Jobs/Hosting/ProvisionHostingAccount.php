@@ -16,8 +16,8 @@ class ProvisionHostingAccount extends BaseHostingJob
 
     public function handle(): void
     {
-        $sub     = $this->subscription->fresh(['productService.server', 'client']);
-        $product = $sub?->productService;
+        $sub     = $this->subscription->fresh(['client']);
+        $product = $sub?->productService()->withTrashed()->with('server')->first();
         $server  = $product?->server;
 
         if (!$sub || !$product || !$server || $product->provisioning_type !== 'whm_cpanel') {

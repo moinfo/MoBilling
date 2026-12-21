@@ -87,6 +87,11 @@ class ProductServiceController extends Controller
     public function destroy(ProductService $productService)
     {
         $this->assertEditable($productService);
+        // is_active=false too: order-placement checks filter on is_active, not
+        // deleted_at (several lookups use withoutGlobalScopes(), which also lifts
+        // the soft-delete scope) — without this a "deleted" product stayed
+        // orderable, as happened for a discontinued hosting package on 2026-12-21.
+        $productService->update(['is_active' => false]);
         $productService->delete();
         return response()->json(['message' => 'Deleted successfully']);
     }
