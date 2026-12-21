@@ -984,6 +984,19 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'tenant'])->group(function ()
     Route::middleware('permission:tickets.manage')->post('/tickets/{ticket}/assign', [\App\Http\Controllers\TicketController::class, 'assign']);
     Route::middleware('permission:tickets.read')->get('/tickets/attachments/{attachment}/download', [\App\Http\Controllers\TicketController::class, 'downloadAttachment']);
 
+    // ── Site Health (automated outage detection) & Domain Reviews (manual content review) ──
+    Route::middleware('permission:site_health.read')->group(function () {
+        Route::get('/site-health',       [\App\Http\Controllers\SiteHealthController::class, 'index']);
+        Route::get('/site-health/stats', [\App\Http\Controllers\SiteHealthController::class, 'stats']);
+        Route::get('/domain-reviews',       [\App\Http\Controllers\DomainReviewController::class, 'index']);
+        Route::get('/domain-reviews/stats', [\App\Http\Controllers\DomainReviewController::class, 'stats']);
+    });
+    Route::middleware('permission:site_health.manage')->group(function () {
+        Route::post('/site-health/{hostingAccountHealth}/notify-client', [\App\Http\Controllers\SiteHealthController::class, 'notifyClient']);
+        Route::post('/domain-reviews/{domainReview}/ok',    [\App\Http\Controllers\DomainReviewController::class, 'markOk']);
+        Route::post('/domain-reviews/{domainReview}/flag',  [\App\Http\Controllers\DomainReviewController::class, 'flag']);
+    });
+
     // Canned replies (staff)
     Route::middleware('permission:tickets.reply')->get('/canned-replies', [\App\Http\Controllers\CannedReplyController::class, 'index']);
     Route::middleware('permission:tickets.manage')->group(function () {

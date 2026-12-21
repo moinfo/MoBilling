@@ -137,6 +137,7 @@ const Domains = lazyRetry(() => import('./pages/Domains'));
 const DomainActivity = lazyRetry(() => import('./pages/DomainActivity'));
 const DomainDetails = lazyRetry(() => import('./pages/DomainDetails'));
 const Tickets = lazyRetry(() => import('./pages/Tickets'));
+const SiteHealth = lazyRetry(() => import('./pages/SiteHealth'));
 const CannedReplies = lazyRetry(() => import('./pages/CannedReplies'));
 const Announcements = lazyRetry(() => import('./pages/Announcements'));
 const Knowledgebase = lazyRetry(() => import('./pages/Knowledgebase'));
@@ -395,6 +396,7 @@ export default function App() {
                   <Route path="/domains/archive" element={<Domains archiveMode />} />
                   <Route path="/domains/activity" element={<DomainActivity />} />
                   <Route path="/domains/:id" element={<DomainDetails />} />
+                  <Route path="/site-health" element={<SiteHealth />} />
                   <Route path="/tickets" element={<Tickets />} />
                   <Route path="/canned-replies" element={<CannedReplies />} />
                   <Route path="/announcements" element={<Announcements />} />

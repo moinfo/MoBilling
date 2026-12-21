@@ -9,6 +9,9 @@ Schedule::command('domains:sync')->dailyAt('05:45')->withoutOverlapping();
 // One-off promo cleanup (see command docblock) — self-limiting, safe to leave scheduled.
 Schedule::command('domains:revert-tz-promo-pricing')->dailyAt('00:05')->timezone('Africa/Dar_es_Salaam')->withoutOverlapping();
 Schedule::command('linode:sync-status')->everyFifteenMinutes()->withoutOverlapping();
+// After hosting:reconcile has refreshed each account's status from cPanel.
+Schedule::command('site-health:check')->everyFifteenMinutes()->withoutOverlapping();
+Schedule::command('domains:generate-reviews')->dailyAt('06:15')->withoutOverlapping();
 Schedule::command('namecom:sync-domains')->dailyAt('03:30')->withoutOverlapping();
 // After hosting:reconcile has refreshed disk usage into meta.
 Schedule::command('hosting:review-pay-later-upgrades')->dailyAt('09:15')->withoutOverlapping();
