@@ -130,12 +130,18 @@ class ProvisionHostingAccount extends BaseHostingJob
 
             // Credentials are sent once and never stored. A client with only a
             // phone still gets the WhatsApp/SMS welcome — don't gate on email.
+            // credentials_sent_at/credentials_send_error are shown on the
+            // invoice so staff don't have to assume this silently worked.
             if ($sub->client && ($sub->client->email || $sub->client->phone)) {
                 try {
                     $sub->client->notify(new HostingAccountProvisionedNotification($account, $password));
+                    $account->update(['credentials_sent_at' => now(), 'credentials_send_error' => null]);
                 } catch (\Throwable $e) {
                     Log::warning("Provision welcome failed for {$account->id}: {$e->getMessage()}");
+                    $account->update(['credentials_send_error' => $e->getMessage()]);
                 }
+            } else {
+                $account->update(['credentials_send_error' => 'Client has no email or phone on file']);
             }
         });
     }

@@ -15,11 +15,13 @@ class HostingAccount extends Model
     protected $fillable = [
         'tenant_id', 'client_subscription_id', 'server_id', 'domain',
         'cpanel_username', 'package', 'status', 'last_synced_at', 'meta', 'legacy_id',
+        'credentials_sent_at', 'credentials_send_error',
     ];
 
     protected $casts = [
-        'meta'           => 'array',
-        'last_synced_at' => 'datetime',
+        'meta'                => 'array',
+        'last_synced_at'      => 'datetime',
+        'credentials_sent_at' => 'datetime',
     ];
 
     /**

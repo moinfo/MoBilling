@@ -50,9 +50,13 @@ class RetryHostingAccountProvisioning extends BaseHostingJob
             if ($sub?->client && ($sub->client->email || $sub->client->phone)) {
                 try {
                     $sub->client->notify(new HostingAccountProvisionedNotification($account, $password));
+                    $account->update(['credentials_sent_at' => now(), 'credentials_send_error' => null]);
                 } catch (\Throwable $e) {
                     Log::warning("Retry-provision welcome failed for {$account->id}: {$e->getMessage()}");
+                    $account->update(['credentials_send_error' => $e->getMessage()]);
                 }
+            } else {
+                $account->update(['credentials_send_error' => 'Client has no email or phone on file']);
             }
         });
     }

@@ -44,6 +44,7 @@ class DocumentResource extends JsonResource
             'client_unpaid_count' => $this->when(isset($this->client_unpaid_count), fn () => (int) $this->client_unpaid_count),
             'domains' => $this->when(isset($this->domains), fn () => $this->domains),
             'hosting' => $this->when(isset($this->hosting), fn () => $this->hosting),
+            'hosting_provisioning' => $this->when(isset($this->hosting_provisioning), fn () => $this->hosting_provisioning),
             'paid_amount' => $this->paid_amount,
             'balance_due' => $this->balance_due,
             'items' => DocumentItemResource::collection($this->whenLoaded('items')),

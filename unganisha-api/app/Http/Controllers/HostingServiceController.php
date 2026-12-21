@@ -411,8 +411,10 @@ class HostingServiceController extends Controller
 
         try {
             $client->notify(new \App\Notifications\HostingAccountProvisionedNotification($ha, null));
+            $ha->update(['credentials_sent_at' => now(), 'credentials_send_error' => null]);
             return response()->json(['message' => "Welcome message sent" . ($client->email ? " to {$client->email}" : " via WhatsApp/SMS to {$client->phone}") . '.']);
         } catch (\Throwable $e) {
+            $ha->update(['credentials_send_error' => $e->getMessage()]);
             return response()->json(['message' => 'Could not send the welcome message: ' . $e->getMessage()], 422);
         }
     }
@@ -464,8 +466,10 @@ class HostingServiceController extends Controller
             try {
                 $client->notify(new \App\Notifications\HostingAccountProvisionedNotification($hostingAccount, $password));
                 $notified = true;
+                $hostingAccount->update(['credentials_sent_at' => now(), 'credentials_send_error' => null]);
             } catch (\Throwable $e) {
                 \Illuminate\Support\Facades\Log::warning("Welcome message failed after reset for {$hostingAccount->domain}: {$e->getMessage()}");
+                $hostingAccount->update(['credentials_send_error' => $e->getMessage()]);
             }
         }
 

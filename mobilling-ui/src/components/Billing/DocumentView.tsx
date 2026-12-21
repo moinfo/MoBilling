@@ -3,7 +3,7 @@ import { DateInput } from '@mantine/dates';
 import { useForm } from '@mantine/form';
 import { modals } from '@mantine/modals';
 import { notifications } from '@mantine/notifications';
-import { IconFileDownload, IconSend, IconArrowRight, IconCash, IconX, IconRefresh, IconTrash, IconCopy, IconBrandWhatsapp, IconLink, IconCheck, IconArrowBack, IconEdit, IconArrowBackUp, IconReceiptRefund, IconFileInvoice } from '@tabler/icons-react';
+import { IconFileDownload, IconSend, IconArrowRight, IconCash, IconX, IconRefresh, IconTrash, IconCopy, IconBrandWhatsapp, IconLink, IconCheck, IconArrowBack, IconEdit, IconArrowBackUp, IconReceiptRefund, IconFileInvoice, IconServerBolt, IconMail, IconAlertTriangle } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Document, convertDocument, downloadPdf, sendDocument, sendDocumentWhatsApp, createPaymentIn, cancelDocument, uncancelDocument, removeDocumentItem, submitForApproval, approveDocument, rejectDocument, returnDocumentToDraft, createRefund } from '../../api/documents';
@@ -1009,6 +1009,54 @@ export default function DocumentView({ document: doc, onRefresh, onClose: _onClo
               ))}
             </Table.Tbody>
           </Table>
+        </Card>
+      )}
+
+      {/* Hosting Provisioning */}
+      {doc.hosting_provisioning && doc.hosting_provisioning.length > 0 && (
+        <Card withBorder>
+          <Text fw={600} mb="md"><Group gap={6}><IconServerBolt size={16} /> Hosting Provisioning</Group></Text>
+          <Stack gap="sm">
+            {doc.hosting_provisioning.map((h) => {
+              const statusMeta: Record<string, { color: string; label: string }> = {
+                active: { color: 'green', label: 'Created & active' },
+                pending: { color: 'yellow', label: 'In progress' },
+                suspended: { color: 'orange', label: 'Suspended' },
+                terminated: { color: 'gray', label: 'Terminated' },
+                failed: { color: 'red', label: 'Failed' },
+                not_provisioned: { color: 'red', label: 'Not created' },
+              };
+              const s = statusMeta[h.status] ?? { color: 'gray', label: h.status };
+              return (
+                <Paper key={h.domain} withBorder p="sm" radius="md">
+                  <Group justify="space-between" wrap="nowrap">
+                    <Text size="sm" fw={500}>{h.domain}</Text>
+                    <Badge color={s.color} leftSection={h.status === 'active' ? <IconCheck size={12} /> : <IconAlertTriangle size={12} />}>
+                      {s.label}
+                    </Badge>
+                  </Group>
+                  {h.skipped_reason && (
+                    <Text size="xs" c="dimmed" mt={4}>Skipped: domain's DNS already points elsewhere ({h.skipped_reason}).</Text>
+                  )}
+                  {h.failure_reason && (
+                    <Text size="xs" c="red" mt={4}>Reason: {h.failure_reason}</Text>
+                  )}
+                  <Group gap={6} mt={6}>
+                    <IconMail size={14} />
+                    {h.adopted_from_whmcs ? (
+                      <Text size="xs" c="dimmed">Imported from an existing account — no new welcome email was sent.</Text>
+                    ) : h.credentials_sent_at ? (
+                      <Text size="xs" c="green">Login details emailed/sent to client — {formatDate(h.credentials_sent_at)}</Text>
+                    ) : h.credentials_send_error ? (
+                      <Text size="xs" c="red">Login details NOT sent: {h.credentials_send_error}</Text>
+                    ) : (
+                      <Text size="xs" c="dimmed">Login details not sent yet.</Text>
+                    )}
+                  </Group>
+                </Paper>
+              );
+            })}
+          </Stack>
         </Card>
       )}
 

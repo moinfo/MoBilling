@@ -62,6 +62,9 @@ export interface Document {
    * whether a renewal is coming up without opening the Domains page separately. */
   domains?: { name: string; expires_at: string | null }[];
   hosting?: { label: string; product_name: string | null; category: string | null; expire_date: string | null; status: string }[];
+  /** Did the hosting this invoice paid for actually get provisioned, and did the client
+   * actually get their login details? Invoice detail only (not the list), whm_cpanel products only. */
+  hosting_provisioning?: HostingProvisioningStatus[];
   refunds?: Refund[];
   linked_credit_notes?: LinkedCreditNote[];
   collection_reviewed_by?: string | null;
@@ -80,6 +83,16 @@ export interface Document {
     late_fee_days: number;
     payment_instructions: string | null;
   };
+}
+
+export interface HostingProvisioningStatus {
+  domain: string;
+  status: 'not_provisioned' | 'pending' | 'active' | 'suspended' | 'terminated' | 'failed';
+  failure_reason: string | null;
+  skipped_reason: string | null;
+  adopted_from_whmcs: boolean;
+  credentials_sent_at: string | null;
+  credentials_send_error: string | null;
 }
 
 export interface Payment {

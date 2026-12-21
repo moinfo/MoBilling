@@ -4,10 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreDocumentRequest;
 use App\Http\Resources\DocumentResource;
+use App\Models\ClientSubscription;
 use App\Models\CommunicationLog;
 use App\Models\Document;
 use App\Models\DocumentItem;
 use App\Models\Domain;
+use App\Models\RecurringInvoiceLog;
 use App\Models\Tenant;
 use App\Notifications\RecurringInvoiceReminderNotification;
 use App\Services\DocumentConversionService;
@@ -252,7 +254,56 @@ class DocumentController extends Controller
 
     public function show(Document $document)
     {
-        return new DocumentResource($document->load('items', 'client', 'payments', 'refunds', 'children', 'collectionReviewedBy', 'tenant'));
+        $document->load('items', 'client', 'payments', 'refunds', 'children', 'collectionReviewedBy', 'tenant');
+
+        if ($document->type === 'invoice') {
+            $document->hosting_provisioning = $this->hostingProvisioningFor($document);
+        }
+
+        return new DocumentResource($document);
+    }
+
+    /**
+     * "Did the hosting this invoice paid for actually get provisioned, and
+     * did the client actually receive their login details?" — staff kept
+     * having to go dig this up by hand (see 2026-12-21 boazmart.org, which
+     * silently never provisioned at all). RecurringInvoiceLog is the exact
+     * link from THIS invoice to the subscription(s) it billed for.
+     */
+    private function hostingProvisioningFor(Document $document): array
+    {
+        $subscriptionIds = RecurringInvoiceLog::withoutGlobalScopes()
+            ->where('document_id', $document->id)
+            ->pluck('client_subscription_id')
+            ->filter()
+            ->unique();
+
+        if ($subscriptionIds->isEmpty()) {
+            return [];
+        }
+
+        return ClientSubscription::withoutGlobalScopes()
+            ->whereIn('id', $subscriptionIds)
+            ->with(['productService' => fn ($q) => $q->withTrashed(), 'hostingAccount.logs'])
+            ->get()
+            ->filter(fn ($sub) => $sub->productService?->provisioning_type === 'whm_cpanel')
+            ->map(function ($sub) {
+                $meta = $sub->metadata ?? [];
+                $account = $sub->hostingAccount;
+
+                return [
+                    'domain'                 => $meta['domain'] ?? $sub->label,
+                    'status'                 => $account?->status ?? 'not_provisioned',
+                    'failure_reason'         => $meta['provision_failed']['error']
+                                                 ?? $account?->logs?->firstWhere('status', 'failed')?->error,
+                    'skipped_reason'         => $meta['provision_skipped']['reason'] ?? null,
+                    'adopted_from_whmcs'     => (bool) ($account?->meta['adopted_from_whmcs'] ?? false),
+                    'credentials_sent_at'    => $account?->credentials_sent_at?->toISOString(),
+                    'credentials_send_error' => $account?->credentials_send_error,
+                ];
+            })
+            ->values()
+            ->all();
     }
 
     public function update(StoreDocumentRequest $request, Document $document)
