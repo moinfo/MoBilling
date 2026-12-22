@@ -1580,8 +1580,8 @@ class WhatsappRenewalWebhookController extends Controller
         );
 
         $this->reply($tenant, $phone, $this->t($lang,
-            "*Website Hosting*\n\n1) Agiza hosting mpya\n2) Hosting yangu (hali, cPanel, malipo)\n\n" . $this->menuFooter($lang),
-            "*Website Hosting*\n\n1) Order new hosting\n2) My hosting (status, cPanel, payment)\n\n" . $this->menuFooter($lang)
+            "*Website Hosting*\n\n1) Agiza hosting mpya (cPanel)\n2) Linux Shared Hosting (bei nafuu, domain .com bure)\n3) Hosting yangu (hali, cPanel, malipo)\n\n" . $this->menuFooter($lang),
+            "*Website Hosting*\n\n1) Order new hosting (cPanel)\n2) Linux Shared Hosting (budget plans, free .com domain)\n3) My hosting (status, cPanel, payment)\n\n" . $this->menuFooter($lang)
         ));
     }
 
@@ -1590,9 +1590,11 @@ class WhatsappRenewalWebhookController extends Controller
         if (preg_match('/^\s*1\s*$/', $text)) {
             $this->startOrderHosting($tenant, $client, $phone, 'Web Hosting', $lang);
         } elseif (preg_match('/^\s*2\s*$/', $text)) {
+            $this->startOrderHosting($tenant, $client, $phone, 'Linux Shared Hosting', $lang);
+        } elseif (preg_match('/^\s*3\s*$/', $text)) {
             $this->startHostingManage($tenant, $client, $phone, $lang);
         } else {
-            $this->invalidChoice($tenant, $phone, $lang, 2);
+            $this->invalidChoice($tenant, $phone, $lang, 3);
         }
     }
 
