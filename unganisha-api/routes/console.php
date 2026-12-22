@@ -13,6 +13,9 @@ Schedule::command('linode:sync-status')->everyFifteenMinutes()->withoutOverlappi
 Schedule::command('site-health:check')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('domains:generate-reviews')->dailyAt('06:15')->withoutOverlapping();
 Schedule::command('namecom:sync-domains')->dailyAt('03:30')->withoutOverlapping();
+// Wholesale TLD cost can move between the nightly sync above and the next one --
+// refresh it through the day too so we never keep selling below Name.com's current cost.
+Schedule::command('namecom:sync-pricing')->everyFourHours()->withoutOverlapping();
 // After hosting:reconcile has refreshed disk usage into meta.
 Schedule::command('hosting:review-pay-later-upgrades')->dailyAt('09:15')->withoutOverlapping();
 Schedule::command('hosting:send-usage-warnings')->dailyAt('05:50')->withoutOverlapping();
