@@ -2,7 +2,7 @@ import { Stack, Paper, Title, Text, SimpleGrid, Group, ThemeIcon, UnstyledButton
 import { useNavigate } from 'react-router-dom';
 import {
   IconWorld, IconMail, IconServer, IconDeviceDesktop, IconUsers, IconPalette,
-  IconWorldWww, IconChevronRight,
+  IconWorldWww, IconChevronRight, IconCloud,
 } from '@tabler/icons-react';
 import { STOREFRONT } from '../../data/storefront';
 import classes from './Order.module.css';
@@ -14,6 +14,7 @@ const ICONS: Record<string, typeof IconWorld> = {
   'dedicated-server': IconDeviceDesktop,
   'reseller-hosting': IconUsers,
   'website-design': IconPalette,
+  'linux-shared': IconCloud,
 };
 
 export default function OrderIndex() {

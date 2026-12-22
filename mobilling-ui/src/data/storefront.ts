@@ -88,6 +88,17 @@ export const STOREFRONT: StorefrontCategory[] = [
     ],
   },
   {
+    slug: 'linux-shared',
+    label: 'Linux Shared Hosting',
+    description: 'Affordable shared hosting with free SSL and a free .com domain.',
+    plans: [
+      { slug: 'personal', product: 'Linux Shared Personal' },
+      { slug: 'standard', product: 'Linux Shared Standard' },
+      { slug: 'plus', product: 'Linux Shared Plus' },
+      { slug: 'premier', product: 'Linux Shared Premier' },
+    ],
+  },
+  {
     slug: 'reseller-hosting',
     label: 'Reseller Hosting',
     description: 'Start your own hosting business with WHM and white-label support.',
