@@ -298,7 +298,9 @@ class ClientController extends Controller
 
         // Subscriptions with next bill calculation
         $subscriptions = ClientSubscription::where('client_id', $client->id)
-            ->with('productService')
+            // withTrashed(): an archived product must not break this profile page for
+            // a client with an old subscription that still references it — see c69649c.
+            ->with(['productService' => fn ($q) => $q->withTrashed()])
             ->orderByDesc('created_at')
             ->get()
             ->map(function ($sub) use ($cycleIntervals, $today) {
