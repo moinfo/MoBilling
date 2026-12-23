@@ -30,6 +30,7 @@ class ClientContactController extends Controller
             'phone' => 'nullable|string|max:20',
             'role'  => 'nullable|string|max:100',
             'notes' => 'nullable|string|max:2000',
+            'receives_notifications' => 'sometimes|boolean',
         ]);
 
         $contact = ClientContact::create([
@@ -53,6 +54,7 @@ class ClientContactController extends Controller
             'phone' => 'nullable|string|max:20',
             'role'  => 'nullable|string|max:100',
             'notes' => 'nullable|string|max:2000',
+            'receives_notifications' => 'sometimes|boolean',
         ]);
 
         $contact->update($data);

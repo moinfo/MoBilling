@@ -967,10 +967,11 @@ function ContactsSection({ clientId }: { clientId: string }) {
   const contacts = data?.data?.data || [];
 
   const form = useForm({
-    initialValues: { name: '', email: '', phone: '', role: '', notes: '' },
+    initialValues: { name: '', email: '', phone: '', role: '', notes: '', receives_notifications: false },
     validate: {
       name: (v) => (v.length > 0 ? null : 'Required'),
       email: (v) => (!v || /^\S+@\S+$/.test(v) ? null : 'Invalid email'),
+      receives_notifications: (v, values) => (v && !values.email ? 'Needs an email to receive invoices/emails' : null),
     },
   });
 
@@ -1011,7 +1012,7 @@ function ContactsSection({ clientId }: { clientId: string }) {
 
   const openEdit = (c: ClientContact) => {
     setEditing(c);
-    form.setValues({ name: c.name, email: c.email || '', phone: c.phone || '', role: c.role || '', notes: c.notes || '' });
+    form.setValues({ name: c.name, email: c.email || '', phone: c.phone || '', role: c.role || '', notes: c.notes || '', receives_notifications: c.receives_notifications || false });
     setModalOpen(true);
   };
 
@@ -1064,6 +1065,7 @@ function ContactsSection({ clientId }: { clientId: string }) {
                 <Table.Th>Role</Table.Th>
                 <Table.Th>Email</Table.Th>
                 <Table.Th>Phone</Table.Th>
+                <Table.Th>Invoices/Emails</Table.Th>
                 <Table.Th>Actions</Table.Th>
               </Table.Tr>
             </Table.Thead>
@@ -1074,6 +1076,9 @@ function ContactsSection({ clientId }: { clientId: string }) {
                   <Table.Td>{c.role ? <Badge variant="light" size="sm">{c.role}</Badge> : '—'}</Table.Td>
                   <Table.Td>{c.email || '—'}</Table.Td>
                   <Table.Td>{c.phone || '—'}</Table.Td>
+                  <Table.Td>
+                    {c.receives_notifications ? <Badge color="green" variant="light" size="sm">Routed here</Badge> : '—'}
+                  </Table.Td>
                   <Table.Td>
                     <Group gap="xs">
                       <ActionIcon variant="subtle" size="sm" onClick={() => openEdit(c)}><IconEdit size={14} /></ActionIcon>
@@ -1095,6 +1100,11 @@ function ContactsSection({ clientId }: { clientId: string }) {
             <TextInput label="Email" {...form.getInputProps('email')} />
             <TextInput label="Phone" {...form.getInputProps('phone')} />
             <Textarea label="Notes" {...form.getInputProps('notes')} />
+            <Switch
+              label="Send invoices/emails to this contact instead of the client"
+              description="Replaces the client's own email entirely — if any contact has this on, the client's own email receives nothing."
+              {...form.getInputProps('receives_notifications', { type: 'checkbox' })}
+            />
             <Group justify="flex-end">
               <Button variant="default" onClick={closeModal}>Cancel</Button>
               <Button type="submit" loading={createMut.isPending || updateMut.isPending}>

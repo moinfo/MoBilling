@@ -180,6 +180,7 @@ export interface ClientContact {
   phone: string | null;
   role: string | null;
   notes: string | null;
+  receives_notifications: boolean;
 }
 
 export interface ClientContactFormData {
@@ -188,6 +189,7 @@ export interface ClientContactFormData {
   phone?: string;
   role?: string;
   notes?: string;
+  receives_notifications?: boolean;
 }
 
 export const getClientContacts = (clientId: string) =>

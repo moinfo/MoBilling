@@ -46,6 +46,21 @@ class Client extends Model
         return $this->hasMany(ClientContact::class);
     }
 
+    /**
+     * When one or more contacts are flagged receives_notifications, invoices/emails
+     * route to those contacts' addresses instead of the client's own email entirely.
+     */
+    public function routeNotificationForMail(?\Illuminate\Notifications\Notification $notification = null): array|string|null
+    {
+        $recipients = $this->contacts()
+            ->where('receives_notifications', true)
+            ->whereNotNull('email')
+            ->pluck('name', 'email')
+            ->all();
+
+        return $recipients ?: $this->email;
+    }
+
     /** Portal login users — often a different email than the client's own (e.g. an accountant's address). */
     public function portalUsers()
     {

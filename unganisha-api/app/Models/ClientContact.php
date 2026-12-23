@@ -11,7 +11,11 @@ class ClientContact extends Model
     use HasUuids, BelongsToTenant;
 
     protected $fillable = [
-        'tenant_id', 'client_id', 'name', 'email', 'phone', 'role', 'notes',
+        'tenant_id', 'client_id', 'name', 'email', 'phone', 'role', 'notes', 'receives_notifications',
+    ];
+
+    protected $casts = [
+        'receives_notifications' => 'boolean',
     ];
 
     public function client()
