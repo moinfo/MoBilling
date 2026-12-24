@@ -5,6 +5,9 @@ namespace App\Http\Controllers;
 use App\Http\Controllers\Portal\PortalOrderController;
 use App\Models\Client;
 use App\Models\User;
+use App\Models\WhatsappCampaign;
+use App\Models\WhatsappContact;
+use App\Models\WhatsappFollowup;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Validator;
@@ -32,6 +35,16 @@ class McpInternalController extends Controller
     private function actingUser(): User
     {
         return User::findOrFail(config('services.mcp_internal.author_id'));
+    }
+
+    /** Sets the acting staff user as the current request's auth user, so the
+     *  real controllers' tenant scoping, auth()->id() and permission checks
+     *  resolve exactly as if that user had made the call themselves. */
+    private function impersonate(Request $request): void
+    {
+        $user = $this->actingUser();
+        Auth::setUser($user);
+        $request->setUserResolver(fn () => $user);
     }
 
     public function createClient(Request $request)
@@ -77,5 +90,135 @@ class McpInternalController extends Controller
         $request->setUserResolver(fn () => $mcpUser);
 
         return app(PortalOrderController::class)->store($request);
+    }
+
+    /**
+     * WhatsApp Contacts (leads/CRM): every action below forwards straight
+     * into the real WhatsappContactController/WhatsappFollowupController
+     * methods — ownership rules (authorizeAccess, view_all), phone-dedup
+     * checks and convert-to-client logic stay exactly as staff experience
+     * them, just attributed to the one fixed acting user above.
+     */
+    public function listContacts(Request $request)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+        return app(WhatsappContactController::class)->index($request);
+    }
+
+    public function contactStats(Request $request)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+        return app(WhatsappContactController::class)->stats();
+    }
+
+    public function storeContact(Request $request)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+        return app(WhatsappContactController::class)->store($request);
+    }
+
+    public function updateContact(Request $request, string $id)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+        return app(WhatsappContactController::class)->update($request, WhatsappContact::findOrFail($id));
+    }
+
+    public function destroyContact(Request $request, string $id)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+        return app(WhatsappContactController::class)->destroy(WhatsappContact::findOrFail($id));
+    }
+
+    public function convertContact(Request $request, string $id)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+        return app(WhatsappContactController::class)->convertToClient($request, WhatsappContact::findOrFail($id));
+    }
+
+    public function claimContact(Request $request, string $id)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+        return app(WhatsappContactController::class)->claim(WhatsappContact::findOrFail($id));
+    }
+
+    public function unclaimContact(Request $request, string $id)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+        return app(WhatsappContactController::class)->unclaim(WhatsappContact::findOrFail($id));
+    }
+
+    public function claimBulkContacts(Request $request)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+        return app(WhatsappContactController::class)->claimBulk($request);
+    }
+
+    public function assignContact(Request $request, string $id)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+        return app(WhatsappContactController::class)->assign($request, WhatsappContact::findOrFail($id));
+    }
+
+    public function listFollowups(Request $request, string $id)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+        return app(WhatsappFollowupController::class)->index(WhatsappContact::findOrFail($id));
+    }
+
+    public function storeFollowup(Request $request, string $id)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+        return app(WhatsappFollowupController::class)->store($request, WhatsappContact::findOrFail($id));
+    }
+
+    public function destroyFollowup(Request $request, string $id, string $followupId)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+        return app(WhatsappFollowupController::class)->destroy(
+            WhatsappContact::findOrFail($id),
+            WhatsappFollowup::findOrFail($followupId)
+        );
+    }
+
+    /** WhatsApp Campaigns ("Ad Campaigns" tab) — same forward-to-real-controller pattern. */
+    public function listCampaigns(Request $request)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+        return app(WhatsappCampaignController::class)->index();
+    }
+
+    public function storeCampaign(Request $request)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+        return app(WhatsappCampaignController::class)->store($request);
+    }
+
+    public function updateCampaign(Request $request, string $id)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+        return app(WhatsappCampaignController::class)->update($request, WhatsappCampaign::findOrFail($id));
+    }
+
+    public function destroyCampaign(Request $request, string $id)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+        return app(WhatsappCampaignController::class)->destroy(WhatsappCampaign::findOrFail($id));
     }
 }

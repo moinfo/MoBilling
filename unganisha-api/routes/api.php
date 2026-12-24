@@ -1449,4 +1449,27 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'client_portal'])->prefix('po
 Route::prefix('mcp-internal')->group(function () {
     Route::post('/clients', [McpInternalController::class, 'createClient']);
     Route::post('/orders', [McpInternalController::class, 'createOrder']);
+
+    Route::prefix('whatsapp-contacts')->group(function () {
+        Route::get('/stats', [McpInternalController::class, 'contactStats']);
+        Route::get('/', [McpInternalController::class, 'listContacts']);
+        Route::post('/', [McpInternalController::class, 'storeContact']);
+        Route::post('/claim-bulk', [McpInternalController::class, 'claimBulkContacts']);
+        Route::put('/{id}', [McpInternalController::class, 'updateContact']);
+        Route::delete('/{id}', [McpInternalController::class, 'destroyContact']);
+        Route::post('/{id}/convert', [McpInternalController::class, 'convertContact']);
+        Route::post('/{id}/claim', [McpInternalController::class, 'claimContact']);
+        Route::post('/{id}/unclaim', [McpInternalController::class, 'unclaimContact']);
+        Route::post('/{id}/assign', [McpInternalController::class, 'assignContact']);
+        Route::get('/{id}/followups', [McpInternalController::class, 'listFollowups']);
+        Route::post('/{id}/followups', [McpInternalController::class, 'storeFollowup']);
+        Route::delete('/{id}/followups/{followupId}', [McpInternalController::class, 'destroyFollowup']);
+    });
+
+    Route::prefix('whatsapp-campaigns')->group(function () {
+        Route::get('/', [McpInternalController::class, 'listCampaigns']);
+        Route::post('/', [McpInternalController::class, 'storeCampaign']);
+        Route::put('/{id}', [McpInternalController::class, 'updateCampaign']);
+        Route::delete('/{id}', [McpInternalController::class, 'destroyCampaign']);
+    });
 });
