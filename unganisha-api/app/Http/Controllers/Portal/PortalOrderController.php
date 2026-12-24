@@ -479,7 +479,7 @@ class PortalOrderController extends Controller
                     'portal_order' => !$isStaff,
                     'admin_order'  => $isStaff,
                     'ordered_by'   => $isStaff ? $user->id : null,
-                    'domain'       => $product->provisioning_type === 'whm_cpanel' ? strtolower($data['label']) : null,
+                    'domain'       => $product->provisioning_type === 'whm_cpanel' ? strtolower($data['label'] ?? '') : null,
                     'applied_coupon' => $coupon ? [
                         'coupon_id' => $coupon->id,
                         'code'      => $coupon->code,
@@ -558,7 +558,7 @@ class PortalOrderController extends Controller
             $document->items()->create([
                 'product_service_id' => $product->id,
                 'item_type'          => $product->type,
-                'description'        => $product->name . ($data['label'] ? " — {$data['label']}" : '')
+                'description'        => $product->name . (($data['label'] ?? null) ? " — {$data['label']}" : '')
                                         . ($discount > 0 ? " (promo {$coupon->code})" : ''),
                 'quantity'           => 1,
                 'price'              => $product->price,
@@ -585,7 +585,7 @@ class PortalOrderController extends Controller
                 $addonTax = round((float) $addon->price * ((float) ($addon->tax_percent ?? 0) / 100), 2);
                 $document->items()->create([
                     'item_type'   => 'service',
-                    'description' => "Add-on: {$addon->name}" . ($data['label'] ? " — {$data['label']}" : ''),
+                    'description' => "Add-on: {$addon->name}" . (($data['label'] ?? null) ? " — {$data['label']}" : ''),
                     'quantity'    => 1,
                     'price'       => $addon->price,
                     'tax_percent' => $addon->tax_percent ?? 0,
@@ -599,7 +599,7 @@ class PortalOrderController extends Controller
                 $selTax  = round($selBase * ($sel['tax_percent'] / 100), 2);
                 $document->items()->create([
                     'item_type'   => 'service',
-                    'description' => "Option: {$sel['label']}" . ($data['label'] ? " — {$data['label']}" : ''),
+                    'description' => "Option: {$sel['label']}" . (($data['label'] ?? null) ? " — {$data['label']}" : ''),
                     'quantity'    => $sel['quantity'],
                     'price'       => $sel['unit_price'],
                     'tax_percent' => $sel['tax_percent'],
