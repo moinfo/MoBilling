@@ -18,6 +18,7 @@ use App\Http\Controllers\Admin\TenantSubscriptionController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\ClientPortalUserController;
 use App\Http\Controllers\BroadcastController;
+use App\Http\Controllers\McpInternalController;
 use App\Http\Controllers\Portal\PortalAuthController;
 use App\Http\Controllers\Portal\PortalDashboardController;
 use App\Http\Controllers\Portal\PortalDocumentController;
@@ -1440,4 +1441,12 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'client_portal'])->prefix('po
         Route::post('/hosts', [$c, 'hostStore'])->middleware('throttle:10,1,dm-write-hosts');
         Route::put('/hosts/{host}', [$c, 'hostUpdate'])->middleware('throttle:10,1,dm-edit-hosts');
     });
+});
+
+// Session-less internal API for the MCP server (mobilling-mcp) — its own
+// shared-secret gate (X-Mcp-Key), checked inside the controller; deliberately
+// outside the auth:sanctum/tenant group above.
+Route::prefix('mcp-internal')->group(function () {
+    Route::post('/clients', [McpInternalController::class, 'createClient']);
+    Route::post('/orders', [McpInternalController::class, 'createOrder']);
 });

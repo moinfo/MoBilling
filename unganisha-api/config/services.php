@@ -11,6 +11,16 @@ return [
         'inbound_webhook_secret' => env('MOSMS_INBOUND_WEBHOOK_SECRET'),
     ],
 
+    // Internal, session-less API for the MCP server (mobilling-mcp) to create
+    // clients/orders. Gated by a shared secret header (X-Mcp-Key), not
+    // auth:sanctum — scoped to one fixed tenant and attributed to one real
+    // staff user, same pattern as REPLY_AUTHOR_ID/TENANT_REVIEW_AUTHOR_ID.
+    'mcp_internal' => [
+        'key'       => env('MCP_INTERNAL_KEY'),
+        'author_id' => env('MCP_INTERNAL_AUTHOR_ID'),
+        'tenant_id' => env('MCP_INTERNAL_TENANT_ID'),
+    ],
+
 
     /*
     |--------------------------------------------------------------------------
