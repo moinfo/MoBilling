@@ -72,16 +72,20 @@ export default function OrderCategory() {
       .filter((row): row is { plan: typeof row.plan; variants: CatalogProduct[] } => row.variants.length > 0);
   }, [catalogRes, category]);
 
-  // Deep link from moinfo.co.tz: /order/<category>?plan=<slug>. Derived rather
-  // than pushed into state, so ?plan= stays the single source of truth — and
-  // "Change plan" just drops the param. Always lands on the yearly variant;
-  // the cycle switcher below lets the visitor change it once they're here.
+  // Deep link from moinfo.co.tz: /order/<category>?plan=<slug>&cycle=<cycle>. Derived
+  // rather than pushed into state, so the params stay the single source of truth — and
+  // "Change plan" just drops them. ?cycle= (monthly/quarterly/half_yearly/yearly) picks
+  // that variant directly when the plan has it; otherwise lands on the yearly variant.
+  // The cycle switcher below lets the visitor change it once they're here either way.
   const preselected = useMemo(() => {
     if (!category) return null;
     const wanted = productNameForPlan(category, searchParams.get('plan'));
     if (!wanted) return null;
     const row = plansInCategory.find((r) => r.variants[0]?.name === wanted);
-    return row ? defaultVariant(row.variants) : null;
+    if (!row) return null;
+    const wantedCycle = searchParams.get('cycle');
+    const byCycle = wantedCycle ? row.variants.find((v) => v.billing_cycle === wantedCycle) : null;
+    return byCycle ?? defaultVariant(row.variants);
   }, [category, searchParams, plansInCategory]);
 
   const selected = chosen ?? preselected;
