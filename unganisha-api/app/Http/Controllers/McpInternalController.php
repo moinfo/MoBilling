@@ -444,6 +444,57 @@ class McpInternalController extends Controller
         return response()->json(['queue' => $queue]);
     }
 
+    /** Full follow-up cadence (all 6 touches + any long-term drip ones) for one lead. */
+    public function listFollowupTouches(Request $request, string $id)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        $contact = \App\Models\WhatsappContact::findOrFail($id);
+        $touches = $contact->followupTouches()->orderBy('day_mark')
+            ->get(['id', 'channel', 'day_mark', 'scheduled_for', 'status', 'completed_at', 'notes']);
+
+        return response()->json([
+            'contact_id'     => $contact->id,
+            'cadence_active' => $contact->followupCadenceActive(),
+            'opted_out_at'   => $contact->followup_opt_out_at,
+            'touches'        => $touches,
+        ]);
+    }
+
+    /** Overall follow-up cadence health, for monitoring pace/cost rather than any one lead. */
+    public function followupCadenceStats(Request $request)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        $base = \App\Models\WhatsappFollowupTouch::query();
+
+        return response()->json([
+            'active_leads_in_cadence' => (clone $base)->where('status', 'pending')->distinct('whatsapp_contact_id')->count('whatsapp_contact_id'),
+            'sent_today'              => (clone $base)->whereIn('status', ['sent', 'done'])->whereDate('completed_at', now()->toDateString())->count(),
+            'sent_this_week'         => (clone $base)->whereIn('status', ['sent', 'done'])->where('completed_at', '>=', now()->subDays(7))->count(),
+            // Cast to object: an empty PHP array always encodes as JSON [] -- a record-typed
+            // consumer (the MCP tool's output schema) needs {} even when there's nothing yet.
+            'sent_by_channel'        => (object) (clone $base)->whereIn('status', ['sent', 'done'])->selectRaw('channel, count(*) as c')->groupBy('channel')->pluck('c', 'channel')->toArray(),
+            'calls_due_now'          => (clone $base)->where('channel', 'call')->where('status', 'pending')->where('scheduled_for', '<=', now()->toDateString())->count(),
+            'opted_out_leads'        => \App\Models\WhatsappContact::whereNotNull('followup_opt_out_at')->count(),
+        ]);
+    }
+
+    /** Stop the automated cadence for one lead -- cancels any still-pending touches. */
+    public function optOutWhatsappFollowup(Request $request, string $id)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        $contact = \App\Models\WhatsappContact::findOrFail($id);
+        $contact->update(['followup_opt_out_at' => now()]);
+        $contact->followupTouches()->where('status', 'pending')->update(['status' => 'cancelled']);
+
+        return response()->json(['contact_id' => $contact->id, 'opted_out_at' => $contact->followup_opt_out_at]);
+    }
+
     /**
      * Pesapal payment link for one of our own invoices, so Claude can text the customer a
      * "pay here" link instead of just the invoice number. Forwards to the real public checkout
