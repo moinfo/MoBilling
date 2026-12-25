@@ -93,8 +93,8 @@ export default function WhatsappContacts() {
       byDate[t.date] ??= { date: t.date, items: [] };
       byDate[t.date].items.push({
         type: t.channel === 'call' ? 'followup' : 'whatsapp',
-        label: t.name,
-        detail: t.phone,
+        label: `${t.name} (${t.channel === 'call' ? 'Simu' : 'WhatsApp'})`,
+        detail: `Siku ${t.day_mark} — ${t.phone}`,
       });
     });
     return Object.values(byDate);
