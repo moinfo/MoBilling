@@ -47,7 +47,7 @@ class BroadcastController extends Controller
         $request->validate([
             'channel' => 'required|in:email,sms,whatsapp,both',
             'sources' => 'nullable|array',
-            'sources.*' => 'in:mobilling,mosms_contacts',
+            'sources.*' => 'in:mobilling,mosms_contacts,whatsapp_contacts',
             'client_ids' => 'nullable|array',
             'client_ids.*' => 'uuid|exists:clients,id',
             'contact_phones' => 'nullable|array',
@@ -143,7 +143,7 @@ class BroadcastController extends Controller
             // never reaches this validation (PHP drops it before Laravel sees the request).
             'whatsapp_image' => 'nullable|image|mimes:jpeg,png,webp|max:2048',
             'sources' => 'nullable|array',
-            'sources.*' => 'in:mobilling,mosms_contacts',
+            'sources.*' => 'in:mobilling,mosms_contacts,whatsapp_contacts',
             'client_ids' => 'nullable|array',
             'client_ids.*' => 'uuid|exists:clients,id',
             'contact_phones' => 'nullable|array',
@@ -352,9 +352,11 @@ class BroadcastController extends Controller
     {
         $raw = [];
         foreach (array_unique($sources) as $source) {
-            $raw = array_merge($raw, $source === 'mosms_contacts'
-                ? $this->mosmsContactRecipients($request, $channel)
-                : $this->mobillingClientRecipients($request, $channel));
+            $raw = array_merge($raw, match ($source) {
+                'mosms_contacts'     => $this->mosmsContactRecipients($request, $channel),
+                'whatsapp_contacts'  => $this->whatsappContactRecipients($request, $channel),
+                default               => $this->mobillingClientRecipients($request, $channel),
+            });
         }
 
         $deduped = collect($raw)->unique(fn (array $r) => $this->recipientDedupKey($r, $channel))->values();
@@ -431,6 +433,42 @@ class BroadcastController extends Controller
                 'name' => $c['name'] ?: ($c['phone'] ?? $c['email'] ?? 'Unknown'),
                 'phone' => $c['phone'],
                 'email' => $c['email'],
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * WhatsApp ad leads from the /whatsapp-contacts CRM — email-only sends get nothing (the
+     * model has no email field). Tagged 'source' => 'whatsapp_contacts' so SendBroadcastJob
+     * routes these through our own +255 689 011 111 Cloud API account (with the approved
+     * lead_check_in template for anyone outside the 24h session window) instead of the
+     * MoSMS-routed WhatsAppService every other recipient uses.
+     */
+    private function whatsappContactRecipients(Request $request, string $channel): array
+    {
+        if ($channel === 'email') {
+            return [];
+        }
+
+        $selectedPhones = $request->filled('contact_phones')
+            ? collect((array) $request->input('contact_phones'))->map(fn ($p) => $this->normalizePhone($p))->all()
+            : null;
+
+        return \App\Models\WhatsappContact::query()
+            ->whereNotNull('phone')->where('phone', '!=', '')
+            ->get(['id', 'name', 'phone'])
+            ->filter(function ($c) use ($selectedPhones) {
+                return $selectedPhones === null || in_array($this->normalizePhone($c->phone), $selectedPhones, true);
+            })
+            ->map(fn ($c) => [
+                'key' => 'whatsapp_contact:' . $this->normalizePhone($c->phone),
+                'client_id' => null,
+                'contact_id' => $c->id,
+                'source' => 'whatsapp_contacts',
+                'name' => $c->name,
+                'phone' => $c->phone,
+                'email' => null,
             ])
             ->values()
             ->all();

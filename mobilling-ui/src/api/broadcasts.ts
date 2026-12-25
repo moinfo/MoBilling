@@ -19,7 +19,7 @@ export interface Broadcast {
   created_at: string;
 }
 
-export type BroadcastSource = 'mobilling' | 'mosms_contacts';
+export type BroadcastSource = 'mobilling' | 'mosms_contacts' | 'whatsapp_contacts';
 
 export interface MosmsContact {
   phone: string | null;

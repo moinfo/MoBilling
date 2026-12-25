@@ -5,7 +5,10 @@ namespace App\Jobs;
 use App\Models\Broadcast;
 use App\Models\Client;
 use App\Models\Tenant;
+use App\Models\WhatsappContact;
 use App\Notifications\BroadcastNotification;
+use App\Services\Whatsapp\WhatsappCloudSender;
+use App\Services\Whatsapp\WhatsappFollowupCadenceService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -81,11 +84,44 @@ class SendBroadcastJob implements ShouldQueue
 
         $notification = new BroadcastNotification($broadcast, $tenant);
         $throttle = $broadcast->channel === 'whatsapp';
+        $cloud = $broadcast->channel === 'whatsapp' ? app(WhatsappCloudSender::class) : null;
+        $cloudAccount = $cloud?->account();
 
         $sent = $broadcast->sent_client_ids ?? [];
         $failed = $broadcast->failed_client_ids ?? [];
 
         foreach ($this->recipients as $recipient) {
+            // WhatsApp ad leads: our own +255 689 011 111 Cloud API account, not the
+            // MoSMS-routed WhatsAppService every other recipient uses -- they only ever
+            // messaged that number, so a reply from a different one would be unrecognizable.
+            if (($recipient['source'] ?? null) === 'whatsapp_contacts') {
+                try {
+                    if (!$cloudAccount) {
+                        throw new \RuntimeException('WhatsApp account not configured.');
+                    }
+                    $result = $this->sendToWhatsappContact($cloud, $cloudAccount, $recipient, $broadcast->whatsapp_body ?? $broadcast->body);
+                    if (!$result['ok']) {
+                        throw new \RuntimeException($result['error']);
+                    }
+                    $sent[] = $recipient;
+                } catch (\Throwable $e) {
+                    $failed[] = $recipient + ['reason' => $e->getMessage()];
+                    Log::warning("Broadcast {$broadcast->id}: send failed for {$recipient['key']}: {$e->getMessage()}");
+                }
+
+                $broadcast->update([
+                    'sent_count' => count($sent),
+                    'failed_count' => count($failed),
+                    'sent_client_ids' => $sent,
+                    'failed_client_ids' => $failed,
+                ]);
+
+                if ($throttle) {
+                    usleep(self::WHATSAPP_THROTTLE_MICROSECONDS);
+                }
+                continue;
+            }
+
             $notifiable = $recipient['client_id'] ? $clients->get($recipient['client_id']) : null;
             $notifiable ??= new Client([
                 'tenant_id' => $tenant->id,
@@ -121,5 +157,32 @@ class SendBroadcastJob implements ShouldQueue
                 usleep(self::WHATSAPP_THROTTLE_MICROSECONDS);
             }
         }
+    }
+
+    /**
+     * Free text if the lead messaged us within the last 24h (session window); otherwise the
+     * approved lead_check_in template, which ignores the composed body and only carries the
+     * lead's name -- Meta rejects free text outside the window outright.
+     */
+    private function sendToWhatsappContact(WhatsappCloudSender $cloud, $account, array $recipient, ?string $body): array
+    {
+        $phone = preg_replace('/\D+/', '', $recipient['phone']);
+
+        $lastInboundAt = WhatsappContact::withoutGlobalScopes()
+            ->find($recipient['contact_id'])
+            ?->messages()->where('direction', 'in')->max('wa_timestamp');
+
+        $withinWindow = $lastInboundAt && now()->diffInHours($lastInboundAt) < 24;
+
+        if ($withinWindow && $body) {
+            return $cloud->sendText($account, $phone, $body);
+        }
+
+        return $cloud->sendTemplate(
+            $account, $phone,
+            WhatsappFollowupCadenceService::TEMPLATE_NAME,
+            WhatsappFollowupCadenceService::TEMPLATE_LANGUAGE,
+            [$recipient['name'] ?: 'Mteja']
+        );
     }
 }

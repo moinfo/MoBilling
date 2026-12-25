@@ -311,6 +311,7 @@ export default function Broadcast() {
               data={[
                 { value: 'mobilling', label: 'MoBilling clients' },
                 { value: 'mosms_contacts', label: 'MoSMS Contacts (our own MoSMS address book)' },
+                { value: 'whatsapp_contacts', label: 'WhatsApp Contacts (ad leads) — WhatsApp only, uses a template outside 24h' },
               ]}
               value={sources}
               onChange={(v) => form.setFieldValue('sources', (v.length ? v : ['mobilling']) as BroadcastSource[])}
