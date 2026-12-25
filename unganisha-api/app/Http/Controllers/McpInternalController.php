@@ -221,6 +221,85 @@ class McpInternalController extends Controller
     }
 
     /**
+     * Sends a real free-text WhatsApp message from +255 689 011 111 via the Cloud API.
+     * Only works inside WhatsApp's 24-hour customer-service window (Meta rejects free-text
+     * outside it -- a template would be needed, not supported here). Stores the sent message as
+     * source=api so it shows in the thread/Messages tab like any other message. Never marks
+     * anything paid or financial -- this is messaging only.
+     */
+    public function sendWhatsappMessage(Request $request)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        $data = $request->validate([
+            'contact_id' => 'nullable|uuid',
+            'phone'      => 'nullable|string',
+            'text'       => 'required|string|max:4096',
+        ]);
+
+        if (empty($data['contact_id']) && empty($data['phone'])) {
+            return response()->json(['message' => 'Provide contact_id or phone.'], 422);
+        }
+
+        $account = \App\Models\WhatsappAccount::where('phone_number_id', '1547708075328655')->first();
+        if (!$account) {
+            return response()->json(['message' => 'WhatsApp account not configured.'], 422);
+        }
+
+        if (!empty($data['contact_id'])) {
+            $contact = \App\Models\WhatsappContact::findOrFail($data['contact_id']);
+            $phone = preg_replace('/\D+/', '', $contact->phone);
+        } else {
+            $phone = preg_replace('/\D+/', '', $data['phone']);
+            $linker = app(\App\Services\Whatsapp\WhatsappMessageLinker::class);
+            $contact = $linker->findOrCreateContact($account, $phone, null, null);
+        }
+
+        $ver = config('services.meta_whatsapp.graph_version');
+        $resp = \Illuminate\Support\Facades\Http::withToken($account->access_token)
+            ->post("https://graph.facebook.com/{$ver}/{$account->phone_number_id}/messages", [
+                'messaging_product' => 'whatsapp',
+                'recipient_type'    => 'individual',
+                'to'                => $phone,
+                'type'              => 'text',
+                'text'              => ['body' => $data['text']],
+            ]);
+
+        if (!$resp->successful()) {
+            $err = $resp->json('error.message') ?? 'Failed to send message.';
+            \Illuminate\Support\Facades\Log::warning('mcp_internal.send_whatsapp_message failed', [
+                'phone' => $phone, 'error' => $err, 'meta' => $resp->json('error'),
+            ]);
+            return response()->json(['message' => $err], 422);
+        }
+
+        $waMessageId = $resp->json('messages.0.id');
+
+        \App\Models\WhatsappMessage::create([
+            'account_id'          => $account->id,
+            'wa_message_id'       => $waMessageId,
+            'contact_phone'       => $phone,
+            'whatsapp_contact_id' => $contact->id,
+            'direction'           => 'out',
+            'source'              => 'api',
+            'msg_type'            => 'text',
+            'body'                => $data['text'],
+            'is_history'          => false,
+            'wa_timestamp'        => now(),
+        ]);
+
+        \Illuminate\Support\Facades\Log::info('mcp_internal.send_whatsapp_message', ['phone' => $phone, 'contact_id' => $contact->id]);
+
+        return response()->json([
+            'wa_message_id' => $waMessageId,
+            'contact_id'    => $contact->id,
+            'phone'         => $phone,
+            'status'        => 'sent',
+        ]);
+    }
+
+    /**
      * One-time manual import of a customer's old WhatsApp Web chat, for numbers where
      * Meta's smb_app_data history sync isn't available (not onboarded via Embedded
      * Signup). Writes only to our own whatsapp_messages table as is_history=1,
