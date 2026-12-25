@@ -1463,6 +1463,7 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'client_portal'])->prefix('po
 Route::prefix('mcp-internal')->group(function () {
     Route::post('/clients', [McpInternalController::class, 'createClient']);
     Route::post('/orders', [McpInternalController::class, 'createOrder']);
+    Route::post('/invoices/{documentId}/payment-link', [McpInternalController::class, 'getPaymentLink']);
     Route::get('/whatsapp-messages', [McpInternalController::class, 'listMessages']);
     Route::post('/whatsapp-history/import', [McpInternalController::class, 'importWhatsappHistory']);
     Route::get('/whatsapp-history/status', [McpInternalController::class, 'whatsappHistoryStatus']);

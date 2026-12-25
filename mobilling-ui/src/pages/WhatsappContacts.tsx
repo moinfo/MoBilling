@@ -431,6 +431,7 @@ export default function WhatsappContacts() {
             <Table highlightOnHover>
               <Table.Thead>
                 <Table.Tr>
+                  <Table.Th w={40}>#</Table.Th>
                   <Table.Th>Name</Table.Th>
                   <Table.Th>Phone</Table.Th>
                   <Table.Th>Stage</Table.Th>
@@ -441,12 +442,13 @@ export default function WhatsappContacts() {
               </Table.Thead>
               <Table.Tbody>
                 {conversations.length === 0 ? (
-                  <Table.Tr><Table.Td colSpan={6}><Text c="dimmed" ta="center" py="md">No conversations yet</Text></Table.Td></Table.Tr>
-                ) : conversations.map((c) => {
+                  <Table.Tr><Table.Td colSpan={7}><Text c="dimmed" ta="center" py="md">No conversations yet</Text></Table.Td></Table.Tr>
+                ) : conversations.map((c, idx) => {
                   const awaitingReply = !!c.last_inbound_at && (!c.last_outbound_at || c.last_inbound_at > c.last_outbound_at);
                   const lastAt = [c.last_inbound_at, c.last_outbound_at].filter(Boolean).sort().at(-1);
                   return (
                     <Table.Tr key={c.id} style={{ cursor: 'pointer' }} onClick={() => setMessageContact(c)}>
+                      <Table.Td><Text size="sm" c="dimmed">{idx + 1}</Text></Table.Td>
                       <Table.Td fw={c.is_important ? 600 : 400}>{c.name}</Table.Td>
                       <Table.Td><Text size="sm">{c.phone}</Text></Table.Td>
                       <Table.Td>
@@ -479,6 +481,7 @@ export default function WhatsappContacts() {
             <Table highlightOnHover>
               <Table.Thead>
                 <Table.Tr>
+                  <Table.Th w={40}>#</Table.Th>
                   <Table.Th>Campaign</Table.Th>
                   <Table.Th>Start Date</Table.Th>
                   <Table.Th>End Date</Table.Th>
@@ -493,11 +496,12 @@ export default function WhatsappContacts() {
               </Table.Thead>
               <Table.Tbody>
                 {campaigns.length === 0 ? (
-                  <Table.Tr><Table.Td colSpan={10}><Text c="dimmed" ta="center" py="md">No campaigns yet</Text></Table.Td></Table.Tr>
-                ) : campaigns.map((camp) => {
+                  <Table.Tr><Table.Td colSpan={11}><Text c="dimmed" ta="center" py="md">No campaigns yet</Text></Table.Td></Table.Tr>
+                ) : campaigns.map((camp, idx) => {
                   const costPerLead = camp.leads_count > 0 ? camp.budget / camp.leads_count : null;
                   return (
                     <Table.Tr key={camp.id}>
+                      <Table.Td><Text size="sm" c="dimmed">{idx + 1}</Text></Table.Td>
                       <Table.Td fw={500}>{camp.name}</Table.Td>
                       <Table.Td>{camp.start_date}</Table.Td>
                       <Table.Td>{camp.end_date ?? '—'}</Table.Td>

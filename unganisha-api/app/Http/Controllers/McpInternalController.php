@@ -331,6 +331,27 @@ class McpInternalController extends Controller
         return response()->json(['by_phone' => $rows]);
     }
 
+    /**
+     * Pesapal payment link for one of our own invoices, so Claude can text the customer a
+     * "pay here" link instead of just the invoice number. Forwards to the real public checkout
+     * endpoint (no auth — the same one a customer's own browser hits), deliberately NOT
+     * impersonated: that endpoint treats a logged-in portal user differently (callback URL), and
+     * the payer here is the customer, not staff. This never marks anything paid — Pesapal's own
+     * webhook does that once money actually moves.
+     */
+    public function getPaymentLink(Request $request, string $documentId)
+    {
+        $this->assertKey($request);
+
+        $tenantId = config('services.mcp_internal.tenant_id');
+        $doc = \App\Models\Document::withoutGlobalScopes()->find($documentId);
+        if (!$doc || $doc->tenant_id !== $tenantId) {
+            abort(404, 'Invoice not found.');
+        }
+
+        return app(InvoicePaymentController::class)->checkout($request, $documentId);
+    }
+
     /** WhatsApp Campaigns ("Ad Campaigns" tab) — same forward-to-real-controller pattern. */
     public function listCampaigns(Request $request)
     {
