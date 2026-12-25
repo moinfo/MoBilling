@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import {
   Title, Stack, Group, Button, Badge, Table, Text, ActionIcon, Tooltip,
   Select, TextInput, SimpleGrid, Card, ThemeIcon, Anchor, Tabs, Modal,
@@ -6,7 +6,7 @@ import {
 import {
   IconBrandWhatsapp, IconPlus, IconEdit, IconTrash, IconStar, IconStarFilled,
   IconUserCheck, IconSearch, IconUsers, IconChartBar, IconSpeakerphone, IconPhone,
-  IconUserPlus, IconUserCog, IconUserMinus, IconMessageCircle,
+  IconUserPlus, IconUserCog, IconUserMinus, IconMessageCircle, IconCalendar,
 } from '@tabler/icons-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { usePermissions } from '../hooks/usePermissions';
@@ -19,11 +19,14 @@ import {
 import { getAssignableUsers, AssignableUser } from '../api/users';
 import { getCampaigns, deleteCampaign } from '../api/whatsappCampaigns';
 import { WhatsappCampaign } from '../api/whatsappCampaigns';
+import { getFollowupCalendar } from '../api/whatsappFollowups';
+import { CalendarDay } from '../api/dashboard';
 import WhatsappContactForm from '../components/WhatsApp/WhatsappContactForm';
 import ConvertToClientModal from '../components/WhatsApp/ConvertToClientModal';
 import CampaignForm from '../components/WhatsApp/CampaignForm';
 import FollowupDrawer from '../components/WhatsApp/FollowupDrawer';
 import MessageThreadDrawer from '../components/WhatsApp/MessageThreadDrawer';
+import ActivityCalendar from '../components/Dashboard/ActivityCalendar';
 import { formatCurrency } from '../utils/formatCurrency';
 
 const LABEL_OPTIONS = [
@@ -74,9 +77,28 @@ export default function WhatsappContacts() {
     queryFn: getCampaigns,
   });
 
+  const { data: followupCalendarData } = useQuery({
+    queryKey: ['whatsapp-followup-calendar'],
+    queryFn: getFollowupCalendar,
+    enabled: can('whatsapp_contacts.log'),
+  });
+
   const contacts = contactsData?.data ?? [];
   const stats = statsData?.data;
   const campaigns = campaignsData?.data ?? [];
+
+  const followupCalendarDays: CalendarDay[] = useMemo(() => {
+    const byDate: Record<string, CalendarDay> = {};
+    (followupCalendarData?.data ?? []).forEach((t) => {
+      byDate[t.date] ??= { date: t.date, items: [] };
+      byDate[t.date].items.push({
+        type: t.channel === 'call' ? 'followup' : 'whatsapp',
+        label: t.name,
+        detail: t.phone,
+      });
+    });
+    return Object.values(byDate);
+  }, [followupCalendarData]);
 
   const conversations = contacts
     .filter((c) => c.last_inbound_at || c.last_outbound_at)
@@ -254,6 +276,9 @@ export default function WhatsappContacts() {
             <Tabs.Tab value="campaigns" leftSection={<IconSpeakerphone size={14} />}>
               Ad Campaigns {campaigns.length > 0 && <Badge size="xs" ml={4}>{campaigns.length}</Badge>}
             </Tabs.Tab>
+          )}
+          {can('whatsapp_contacts.log') && (
+            <Tabs.Tab value="calendar" leftSection={<IconCalendar size={14} />}>Calendar</Tabs.Tab>
           )}
         </Tabs.List>
 
@@ -547,6 +572,11 @@ export default function WhatsappContacts() {
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
+        </Tabs.Panel>
+
+        {/* Calendar Tab — scheduled follow-up cadence touches (call + WhatsApp) */}
+        <Tabs.Panel value="calendar" pt="md">
+          <ActivityCalendar data={followupCalendarDays} />
         </Tabs.Panel>
       </Tabs>
 

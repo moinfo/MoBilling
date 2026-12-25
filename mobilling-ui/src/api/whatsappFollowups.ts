@@ -37,3 +37,15 @@ export const createFollowup = (contactId: string, data: Partial<WhatsappFollowup
 
 export const deleteFollowup = (contactId: string, followupId: string) =>
   api.delete(`/whatsapp-contacts/${contactId}/followups/${followupId}`);
+
+export interface FollowupCalendarTouch {
+  date: string;
+  channel: 'whatsapp' | 'call';
+  day_mark: number;
+  contact_id: string;
+  name: string;
+  phone: string;
+}
+
+export const getFollowupCalendar = () =>
+  api.get<FollowupCalendarTouch[]>('/whatsapp-followup-calendar');

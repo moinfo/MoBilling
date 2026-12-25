@@ -51,4 +51,24 @@ class WhatsappFollowupController extends Controller
         $followup->delete();
         return response()->json(null, 204);
     }
+
+    /** Every pending cadence touch (call + WhatsApp) across all leads, for the Calendar tab. */
+    public function calendar()
+    {
+        $touches = \App\Models\WhatsappFollowupTouch::where('status', 'pending')
+            ->with('contact:id,name,phone')
+            ->orderBy('scheduled_for')
+            ->get(['id', 'whatsapp_contact_id', 'channel', 'day_mark', 'scheduled_for']);
+
+        return response()->json(
+            $touches->filter(fn ($t) => $t->contact)->map(fn ($t) => [
+                'date'       => $t->scheduled_for->toDateString(),
+                'channel'    => $t->channel,
+                'day_mark'   => $t->day_mark,
+                'contact_id' => $t->contact->id,
+                'name'       => $t->contact->name,
+                'phone'      => $t->contact->phone,
+            ])->values()
+        );
+    }
 }
