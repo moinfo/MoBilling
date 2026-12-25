@@ -30,6 +30,8 @@ export interface WhatsappContact {
   created_by: string | null;
   creator: { id: string; name: string } | null;
   created_at: string;
+  last_inbound_at: string | null;
+  last_outbound_at: string | null;
 }
 
 export interface WaStats {

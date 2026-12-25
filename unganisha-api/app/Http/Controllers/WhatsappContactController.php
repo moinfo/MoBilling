@@ -100,6 +100,16 @@ class WhatsappContactController extends Controller
         ], 201);
     }
 
+    /** The stored WhatsApp conversation thread for one contact -- oldest first. */
+    public function messages(WhatsappContact $whatsappContact)
+    {
+        $this->authorizeAccess($whatsappContact);
+
+        return response()->json(
+            $whatsappContact->messages()->orderBy('wa_timestamp')->get()
+        );
+    }
+
     /**
      * A user may only act on contacts they registered, unless they hold the
      * view_all permission.

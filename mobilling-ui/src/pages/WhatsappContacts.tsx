@@ -6,7 +6,7 @@ import {
 import {
   IconBrandWhatsapp, IconPlus, IconEdit, IconTrash, IconStar, IconStarFilled,
   IconUserCheck, IconSearch, IconUsers, IconChartBar, IconSpeakerphone, IconPhone,
-  IconUserPlus, IconUserCog, IconUserMinus,
+  IconUserPlus, IconUserCog, IconUserMinus, IconMessageCircle,
 } from '@tabler/icons-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { usePermissions } from '../hooks/usePermissions';
@@ -23,6 +23,7 @@ import WhatsappContactForm from '../components/WhatsApp/WhatsappContactForm';
 import ConvertToClientModal from '../components/WhatsApp/ConvertToClientModal';
 import CampaignForm from '../components/WhatsApp/CampaignForm';
 import FollowupDrawer from '../components/WhatsApp/FollowupDrawer';
+import MessageThreadDrawer from '../components/WhatsApp/MessageThreadDrawer';
 import { formatCurrency } from '../utils/formatCurrency';
 
 const LABEL_OPTIONS = [
@@ -49,6 +50,7 @@ export default function WhatsappContacts() {
   const [campaignFormOpened, setCampaignFormOpened] = useState(false);
   const [editCampaign, setEditCampaign] = useState<WhatsappCampaign | null>(null);
   const [followupContact, setFollowupContact] = useState<WhatsappContact | null>(null);
+  const [messageContact, setMessageContact] = useState<WhatsappContact | null>(null);
   const [reassignContact, setReassignContact] = useState<WhatsappContact | null>(null);
   const [reassignUserId, setReassignUserId] = useState<string | null>(null);
 
@@ -371,6 +373,15 @@ export default function WhatsappContacts() {
                               </ActionIcon>
                             </Tooltip>
                           )}
+                          <Tooltip label={c.last_inbound_at && (!c.last_outbound_at || c.last_inbound_at > c.last_outbound_at) ? 'Messages — awaiting reply' : 'Messages'}>
+                            <ActionIcon
+                              variant="light"
+                              color={c.last_inbound_at && (!c.last_outbound_at || c.last_inbound_at > c.last_outbound_at) ? 'red' : 'blue'}
+                              onClick={() => setMessageContact(c)}
+                            >
+                              <IconMessageCircle size={15} />
+                            </ActionIcon>
+                          </Tooltip>
                           {can('whatsapp_contacts.convert') && !c.client_id && (
                             <Tooltip label="Convert to Client">
                               <ActionIcon variant="light" color="green" onClick={() => setConvertContact(c)}>
@@ -463,6 +474,7 @@ export default function WhatsappContacts() {
       <ConvertToClientModal contact={convertContact} onClose={() => setConvertContact(null)} />
       <CampaignForm opened={campaignFormOpened} onClose={() => setCampaignFormOpened(false)} campaign={editCampaign} />
       <FollowupDrawer contact={followupContact} onClose={() => setFollowupContact(null)} />
+      <MessageThreadDrawer contact={messageContact} onClose={() => setMessageContact(null)} />
 
       <Modal
         opened={!!reassignContact}

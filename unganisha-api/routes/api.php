@@ -744,6 +744,7 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'tenant'])->group(function ()
     Route::middleware('permission:whatsapp_contacts.update')->post('/whatsapp-contacts/{whatsappContact}/claim', [\App\Http\Controllers\WhatsappContactController::class, 'claim']);
     Route::middleware('permission:whatsapp_contacts.update')->post('/whatsapp-contacts/{whatsappContact}/unclaim', [\App\Http\Controllers\WhatsappContactController::class, 'unclaim']);
     Route::middleware('permission:whatsapp_contacts.view_all')->post('/whatsapp-contacts/{whatsappContact}/assign', [\App\Http\Controllers\WhatsappContactController::class, 'assign']);
+    Route::middleware('permission:whatsapp_contacts.read')->get('/whatsapp-contacts/{whatsappContact}/messages', [\App\Http\Controllers\WhatsappContactController::class, 'messages']);
     Route::middleware('permission:whatsapp_contacts.log')->get('/whatsapp-contacts/{whatsappContact}/followups', [\App\Http\Controllers\WhatsappFollowupController::class, 'index']);
     Route::middleware('permission:whatsapp_contacts.log')->post('/whatsapp-contacts/{whatsappContact}/followups', [\App\Http\Controllers\WhatsappFollowupController::class, 'store']);
     Route::middleware('permission:whatsapp_contacts.log')->delete('/whatsapp-contacts/{whatsappContact}/followups/{followup}', [\App\Http\Controllers\WhatsappFollowupController::class, 'destroy']);
