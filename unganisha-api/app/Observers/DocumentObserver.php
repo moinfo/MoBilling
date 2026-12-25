@@ -39,6 +39,26 @@ class DocumentObserver
             return;
         }
 
+        // WhatsApp lead -> paid client: a contact sharing the paying client's phone (formats vary --
+        // "0712345678", "+255712345678", "+255 712 345 678", ... -- compared on the trailing digits
+        // only), in the same tenant, not already paid/converted, is marked paid and linked to the
+        // client who actually paid. This is what makes a campaign's converted count/revenue reflect
+        // real payers instead of only contacts someone remembered to convert by hand.
+        try {
+            $client = \App\Models\Client::withoutGlobalScopes()->find($document->client_id);
+            $clientPhone = self::normalizePhone($client?->phone);
+            if ($clientPhone) {
+                \App\Models\WhatsappContact::withoutGlobalScopes()
+                    ->where('tenant_id', $document->tenant_id)
+                    ->whereNotIn('label', ['paid', 'order_complete'])
+                    ->get(['id', 'phone'])
+                    ->filter(fn ($c) => self::normalizePhone($c->phone) === $clientPhone)
+                    ->each(fn ($c) => $c->update(['client_id' => $client->id, 'label' => 'paid']));
+            }
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
         $domains = Domain::withoutGlobalScopes()
             ->where('tenant_id', $document->tenant_id)
             ->where(fn ($q) => $q
@@ -274,5 +294,13 @@ class DocumentObserver
                 default    => null,
             };
         }
+    }
+
+    /** Last 9 digits only, so "0712345678", "+255712345678" and "+255 712 345 678" all match. */
+    private static function normalizePhone(?string $phone): ?string
+    {
+        $digits = preg_replace('/\D+/', '', (string) $phone);
+
+        return $digits === '' ? null : substr($digits, -9);
     }
 }
