@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Client;
 use App\Models\WhatsappContact;
+use App\Models\WhatsappMessage;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -15,7 +16,9 @@ class WhatsappContactController extends Controller
 
         $query = WhatsappContact::with([
             'client:id,name', 'assignedUser:id,name', 'campaign:id,name', 'creator:id,name',
-        ])->latest();
+        ])->withMax(['messages as last_inbound_at' => fn ($q) => $q->where('direction', 'in')], 'wa_timestamp')
+          ->withMax(['messages as last_outbound_at' => fn ($q) => $q->where('direction', 'out')], 'wa_timestamp')
+          ->latest();
 
         // Users only see the contacts they registered, unless granted view_all.
         // Legacy contacts with no recorded creator are treated as shared so

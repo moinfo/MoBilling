@@ -137,6 +137,11 @@ Route::post('/webhooks/mosms/menu', [\App\Http\Controllers\WhatsappRenewalWebhoo
 // MoSMS: a message we sent got a real delivery-status update (public, shared-secret)
 Route::post('/webhooks/mosms/delivery-status', [\App\Http\Controllers\MosmsDeliveryStatusWebhookController::class, 'update']);
 
+// Meta WhatsApp Cloud API webhook (public, no auth -- verified by hub.verify_token on GET and
+// X-Hub-Signature-256 on POST). See docs/whatsapp-coexistence.md.
+Route::get('/whatsapp/webhook', [\App\Http\Controllers\WhatsappWebhookController::class, 'verify']);
+Route::post('/whatsapp/webhook', [\App\Http\Controllers\WhatsappWebhookController::class, 'receive']);
+
 // Public invoice payment (no auth required)
 Route::get('/pay/{document}', [InvoicePaymentController::class, 'show']);
 Route::post('/pay/{document}/checkout', [InvoicePaymentController::class, 'checkout']);
@@ -278,6 +283,14 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'super_admin'])->prefix('admi
     Route::put('/permissions/{permission}/tenants', [TenantPermissionController::class, 'updatePermissionTenants']);
     Route::get('/tenants/{tenant}/permissions', [TenantPermissionController::class, 'tenantPermissions']);
     Route::put('/tenants/{tenant}/permissions', [TenantPermissionController::class, 'updateTenantPermissions']);
+
+    // WhatsApp Business coexistence onboarding (see docs/whatsapp-coexistence.md)
+    Route::get('/whatsapp/connection', [\App\Http\Controllers\Admin\WhatsappConnectController::class, 'status']);
+    Route::post('/whatsapp/es-log', [\App\Http\Controllers\Admin\WhatsappConnectController::class, 'esLog']);
+    Route::post('/whatsapp/es-complete', [\App\Http\Controllers\Admin\WhatsappConnectController::class, 'esComplete']);
+    Route::get('/whatsapp/ad-campaign-map', [\App\Http\Controllers\Admin\WhatsappAdCampaignMapController::class, 'index']);
+    Route::post('/whatsapp/ad-campaign-map', [\App\Http\Controllers\Admin\WhatsappAdCampaignMapController::class, 'store']);
+    Route::delete('/whatsapp/ad-campaign-map/{whatsappAdCampaignMap}', [\App\Http\Controllers\Admin\WhatsappAdCampaignMapController::class, 'destroy']);
 });
 
 // Tenant-scoped routes
@@ -1449,6 +1462,7 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'client_portal'])->prefix('po
 Route::prefix('mcp-internal')->group(function () {
     Route::post('/clients', [McpInternalController::class, 'createClient']);
     Route::post('/orders', [McpInternalController::class, 'createOrder']);
+    Route::get('/whatsapp-messages', [McpInternalController::class, 'listMessages']);
 
     Route::prefix('whatsapp-contacts')->group(function () {
         Route::get('/stats', [McpInternalController::class, 'contactStats']);

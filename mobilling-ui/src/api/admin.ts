@@ -613,3 +613,46 @@ export interface ProvisioningIssueRow {
 
 export const getProvisioningIssues = (params?: { tenant_id?: string }) =>
   api.get<{ data: ProvisioningIssueRow[] }>('/admin/provisioning-issues', { params });
+
+// ─── WhatsApp Business coexistence (Embedded Signup) ──────────────────
+
+export interface WhatsappConnectionStatus {
+  data: {
+    phone_number_id: string;
+    display_phone: string | null;
+    waba_id: string;
+    status: 'connected' | 'disconnected';
+    onboarded_at: string | null;
+    contacts_sync_request_id: string | null;
+    history_sync_request_id: string | null;
+  } | null;
+  fb_app_id: string | null;
+  fb_config_id: string | null;
+  fb_graph_version: string;
+  ready: boolean;
+}
+
+export const getWhatsappConnection = () =>
+  api.get<WhatsappConnectionStatus>('/admin/whatsapp/connection');
+
+export const logWhatsappEsEvent = (payload: Record<string, unknown>) =>
+  api.post('/admin/whatsapp/es-log', payload);
+
+export const completeWhatsappEsSignup = (code: string, session: unknown) =>
+  api.post<{ message: string; data: unknown }>('/admin/whatsapp/es-complete', { code, session });
+
+export interface WhatsappAdCampaignMapRow {
+  id: string;
+  ad_id: string;
+  campaign_id: string;
+  campaign: { id: string; name: string } | null;
+}
+
+export const getWhatsappAdCampaignMap = () =>
+  api.get<WhatsappAdCampaignMapRow[]>('/admin/whatsapp/ad-campaign-map');
+
+export const createWhatsappAdCampaignMap = (ad_id: string, campaign_id: string) =>
+  api.post<WhatsappAdCampaignMapRow>('/admin/whatsapp/ad-campaign-map', { ad_id, campaign_id });
+
+export const deleteWhatsappAdCampaignMap = (id: string) =>
+  api.delete(`/admin/whatsapp/ad-campaign-map/${id}`);

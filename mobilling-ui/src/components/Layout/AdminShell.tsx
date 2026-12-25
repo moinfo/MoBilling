@@ -1,6 +1,6 @@
 import { AppShell, NavLink, Group, Text, Avatar, Menu, UnstyledButton, Burger, ActionIcon, Image, useMantineColorScheme, useComputedColorScheme, ScrollArea } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { IconDashboard, IconBuilding, IconLogout, IconSun, IconMoon, IconMail, IconTemplate, IconMessage, IconPackage, IconReceipt, IconCreditCard, IconCoin, IconBuildingBank, IconShieldLock, IconShieldCheck, IconKey, IconRocket, IconWifi, IconAlertTriangle } from '@tabler/icons-react';
+import { IconDashboard, IconBuilding, IconLogout, IconSun, IconMoon, IconMail, IconTemplate, IconMessage, IconPackage, IconReceipt, IconCreditCard, IconCoin, IconBuildingBank, IconShieldLock, IconShieldCheck, IconKey, IconRocket, IconWifi, IconAlertTriangle, IconBrandWhatsapp } from '@tabler/icons-react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import NotificationBell from './NotificationBell';
@@ -165,6 +165,12 @@ export default function AdminShell() {
             leftSection={<IconBuildingBank size={18} />}
             active={location.pathname === '/admin/platform-settings'}
             onClick={() => navigateAndClose('/admin/platform-settings')}
+          />
+          <NavLink
+            label="WhatsApp Connect"
+            leftSection={<IconBrandWhatsapp size={18} />}
+            active={location.pathname === '/admin/whatsapp-connect'}
+            onClick={() => navigateAndClose('/admin/whatsapp-connect')}
           />
         </AppShell.Section>
       </AppShell.Navbar>

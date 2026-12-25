@@ -37,6 +37,11 @@ class WhatsappContact extends Model
         return $this->hasMany(WhatsappFollowup::class, 'whatsapp_contact_id')->latest('call_date');
     }
 
+    public function messages()
+    {
+        return $this->hasMany(WhatsappMessage::class, 'whatsapp_contact_id');
+    }
+
     public function campaign()
     {
         return $this->belongsTo(WhatsappCampaign::class, 'campaign_id');

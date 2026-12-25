@@ -7,6 +7,7 @@ use App\Jobs\Domains\RenewDomainJob;
 use App\Jobs\Domains\TransferDomainJob;
 use App\Models\Document;
 use App\Models\Domain;
+use App\Support\PhoneNumber;
 
 /**
  * When an invoice becomes paid, fulfil any domain order attached to it
@@ -46,13 +47,13 @@ class DocumentObserver
         // real payers instead of only contacts someone remembered to convert by hand.
         try {
             $client = \App\Models\Client::withoutGlobalScopes()->find($document->client_id);
-            $clientPhone = self::normalizePhone($client?->phone);
+            $clientPhone = PhoneNumber::last9($client?->phone);
             if ($clientPhone) {
                 \App\Models\WhatsappContact::withoutGlobalScopes()
                     ->where('tenant_id', $document->tenant_id)
                     ->whereNotIn('label', ['paid', 'order_complete'])
                     ->get(['id', 'phone'])
-                    ->filter(fn ($c) => self::normalizePhone($c->phone) === $clientPhone)
+                    ->filter(fn ($c) => PhoneNumber::last9($c->phone) === $clientPhone)
                     ->each(fn ($c) => $c->update(['client_id' => $client->id, 'label' => 'paid']));
             }
         } catch (\Throwable $e) {
@@ -294,13 +295,5 @@ class DocumentObserver
                 default    => null,
             };
         }
-    }
-
-    /** Last 9 digits only, so "0712345678", "+255712345678" and "+255 712 345 678" all match. */
-    private static function normalizePhone(?string $phone): ?string
-    {
-        $digits = preg_replace('/\D+/', '', (string) $phone);
-
-        return $digits === '' ? null : substr($digits, -9);
     }
 }

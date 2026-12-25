@@ -21,6 +21,18 @@ return [
         'tenant_id' => env('MCP_INTERNAL_TENANT_ID'),
     ],
 
+    // WhatsApp Business Cloud API, coexistence mode (Embedded Signup for an existing
+    // WhatsApp Business app number). app_secret/es_config_id come from the Meta dashboard
+    // once Tech Provider status + the Embedded Signup configuration are set up there --
+    // see docs/whatsapp-coexistence.md. webhook_verify_token is ours to generate.
+    'meta_whatsapp' => [
+        'app_id'               => env('META_APP_ID'),
+        'app_secret'            => env('META_APP_SECRET'),
+        'es_config_id'          => env('META_ES_CONFIG_ID'),
+        'graph_version'         => env('META_GRAPH_VERSION', 'v27.0'),
+        'webhook_verify_token'  => env('WA_WEBHOOK_VERIFY_TOKEN'),
+    ],
+
 
     /*
     |--------------------------------------------------------------------------

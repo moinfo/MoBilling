@@ -94,6 +94,7 @@ const PlatformSettingsAdmin = lazyRetry(() => import('./pages/admin/PlatformSett
 const PermissionsAdmin = lazyRetry(() => import('./pages/admin/Permissions'));
 const RolesAdmin = lazyRetry(() => import('./pages/admin/Roles'));
 const TemplatesAdmin = lazyRetry(() => import('./pages/admin/Templates'));
+const WhatsappConnectAdmin = lazyRetry(() => import('./pages/admin/WhatsappConnect'));
 const ExpenseCategories = lazyRetry(() => import('./pages/ExpenseCategories'));
 const Expenses = lazyRetry(() => import('./pages/Expenses'));
 const SystemRecords = lazyRetry(() => import('./pages/SystemRecords'));
@@ -312,6 +313,7 @@ export default function App() {
                   <Route path="/admin/permissions" element={<PermissionsAdmin />} />
                   <Route path="/admin/roles" element={<RolesAdmin />} />
                   <Route path="/admin/platform-settings" element={<PlatformSettingsAdmin />} />
+                  <Route path="/admin/whatsapp-connect" element={<WhatsappConnectAdmin />} />
                 </Route>
 
                 {/* Tenant user routes */}

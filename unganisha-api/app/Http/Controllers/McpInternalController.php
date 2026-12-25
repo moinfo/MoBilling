@@ -193,6 +193,33 @@ class McpInternalController extends Controller
         );
     }
 
+    /** WhatsApp message history for one contact (by id or phone) -- "nani anatusubiri" support. */
+    public function listMessages(Request $request)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        $data = $request->validate([
+            'contact_id' => 'nullable|uuid',
+            'phone'      => 'nullable|string',
+            'limit'      => 'nullable|integer|min:1|max:500',
+        ]);
+
+        $query = \App\Models\WhatsappMessage::with('contact:id,name,phone');
+        if (!empty($data['contact_id'])) {
+            $query->where('whatsapp_contact_id', $data['contact_id']);
+        } elseif (!empty($data['phone'])) {
+            $digits = preg_replace('/\D+/', '', $data['phone']);
+            $query->where('contact_phone', 'like', '%' . substr($digits, -9));
+        } else {
+            return response()->json(['message' => 'Provide contact_id or phone.'], 422);
+        }
+
+        return response()->json(
+            $query->orderByDesc('wa_timestamp')->limit($data['limit'] ?? 100)->get()
+        );
+    }
+
     /** WhatsApp Campaigns ("Ad Campaigns" tab) — same forward-to-real-controller pattern. */
     public function listCampaigns(Request $request)
     {
