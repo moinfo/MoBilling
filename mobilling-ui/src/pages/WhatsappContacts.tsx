@@ -486,12 +486,14 @@ export default function WhatsappContacts() {
                   <Table.Th>Leads</Table.Th>
                   <Table.Th>Converted</Table.Th>
                   <Table.Th>Cost / Lead</Table.Th>
+                  <Table.Th>Revenue</Table.Th>
+                  <Table.Th>Cost / Paying Customer</Table.Th>
                   <Table.Th></Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
                 {campaigns.length === 0 ? (
-                  <Table.Tr><Table.Td colSpan={8}><Text c="dimmed" ta="center" py="md">No campaigns yet</Text></Table.Td></Table.Tr>
+                  <Table.Tr><Table.Td colSpan={10}><Text c="dimmed" ta="center" py="md">No campaigns yet</Text></Table.Td></Table.Tr>
                 ) : campaigns.map((camp) => {
                   const costPerLead = camp.leads_count > 0 ? camp.budget / camp.leads_count : null;
                   return (
@@ -509,6 +511,16 @@ export default function WhatsappContacts() {
                       <Table.Td>
                         <Text size="sm" c="dimmed">
                           {costPerLead != null ? formatCurrency(costPerLead) : '—'}
+                        </Text>
+                      </Table.Td>
+                      <Table.Td>
+                        <Text size="sm" fw={600} c={camp.revenue > 0 ? 'green' : undefined}>
+                          {formatCurrency(camp.revenue)}
+                        </Text>
+                      </Table.Td>
+                      <Table.Td>
+                        <Text size="sm" c="dimmed">
+                          {camp.cost_per_paying_customer != null ? formatCurrency(camp.cost_per_paying_customer) : '—'}
                         </Text>
                       </Table.Td>
                       <Table.Td>

@@ -9,6 +9,8 @@ export interface WhatsappCampaign {
   notes: string | null;
   leads_count: number;
   converted_count: number;
+  revenue: number;
+  cost_per_paying_customer: number | null;
   created_at: string;
 }
 
