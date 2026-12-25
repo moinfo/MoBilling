@@ -21,6 +21,7 @@ Schedule::command('hosting:review-pay-later-upgrades')->dailyAt('09:15')->withou
 Schedule::command('hosting:send-usage-warnings')->dailyAt('05:50')->withoutOverlapping();
 Schedule::command('domains:process-renewals')->dailyAt('06:30')->withoutOverlapping();
 Schedule::command('domains:send-expiry-reminders')->dailyAt('08:45')->withoutOverlapping();
+Schedule::command('whatsapp:process-followup-touches')->dailyAt('09:00')->withoutOverlapping();
 Schedule::command('subscriptions:expire')->dailyAt('06:00')->withoutOverlapping();
 Schedule::command('invoices:process-recurring')->dailyAt('07:00')->withoutOverlapping();
 Schedule::command('followups:process')->dailyAt('07:30')->withoutOverlapping();

@@ -1,0 +1,165 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Models\WhatsappContact;
+use App\Models\WhatsappFollowupTouch;
+use App\Services\Whatsapp\WhatsappCloudSender;
+use App\Services\Whatsapp\WhatsappFollowupCadenceService;
+use Illuminate\Console\Command;
+
+/**
+ * Daily: sends due automated follow-up WhatsApp messages (via the approved lead_check_in
+ * template -- reliable whether or not the lead is inside the 24h session window), pulls
+ * next_followup_date forward for due call touches (so they surface in the existing Follow-up
+ * tab -- no new screen needed), and keeps leads still active past day 60 on a once-a-month
+ * WhatsApp drip. Stops the moment a lead converts, is opted out, or gets logged
+ * not_interested/converted -- see WhatsappContact::followupCadenceActive().
+ */
+class WhatsappProcessFollowupTouches extends Command
+{
+    protected $signature = 'whatsapp:process-followup-touches {--dry-run}';
+    protected $description = 'Send due WhatsApp lead follow-up messages and surface due call touches';
+
+    public function handle(WhatsappCloudSender $cloud): int
+    {
+        $dry = (bool) $this->option('dry-run');
+        $sentCount = 0;
+        $surfacedCalls = 0;
+
+        $account = $cloud->account();
+
+        $dueTouches = WhatsappFollowupTouch::withoutGlobalScopes()
+            ->where('status', 'pending')
+            ->where('scheduled_for', '<=', now()->toDateString())
+            ->with(['contact' => fn ($q) => $q->withoutGlobalScopes()])
+            ->get();
+
+        foreach ($dueTouches as $touch) {
+            $contact = $touch->contact;
+            if (!$contact) {
+                $touch->update(['status' => 'cancelled']);
+                continue;
+            }
+
+            if (!$contact->followupCadenceActive()) {
+                $touch->update(['status' => 'cancelled']);
+                continue;
+            }
+
+            if ($touch->channel === 'call') {
+                $surfacedCalls++;
+                if (!$dry && (!$contact->next_followup_date || $contact->next_followup_date->gt($touch->scheduled_for))) {
+                    $contact->update(['next_followup_date' => $touch->scheduled_for]);
+                }
+                continue;
+            }
+
+            if (!$account || !$contact->phone) {
+                continue;
+            }
+
+            if ($dry) {
+                $this->line("[dry] WhatsApp template day {$touch->day_mark} -> {$contact->phone}");
+                $sentCount++;
+                continue;
+            }
+
+            $this->sendTouch($cloud, $account, $touch, $contact);
+            $sentCount++;
+        }
+
+        $dripped = $this->runLongTermDrip($cloud, $account, $dry);
+
+        $this->info(($dry ? 'Dry run: ' : '')
+            . "{$sentCount} WhatsApp message(s) sent, {$surfacedCalls} call touch(es) surfaced, {$dripped} long-term drip message(s) sent.");
+
+        return self::SUCCESS;
+    }
+
+    private function sendTouch(WhatsappCloudSender $cloud, $account, WhatsappFollowupTouch $touch, WhatsappContact $contact): void
+    {
+        $phone = preg_replace('/\D+/', '', $contact->phone);
+        $result = $cloud->sendTemplate(
+            $account,
+            $phone,
+            WhatsappFollowupCadenceService::TEMPLATE_NAME,
+            WhatsappFollowupCadenceService::TEMPLATE_LANGUAGE,
+            [$contact->name ?: 'Mteja']
+        );
+
+        if ($result['ok']) {
+            $touch->update(['status' => 'sent', 'completed_at' => now(), 'body' => WhatsappFollowupCadenceService::TEMPLATE_NAME]);
+            \App\Models\WhatsappMessage::create([
+                'tenant_id'           => $contact->tenant_id,
+                'account_id'          => $account->id,
+                'wa_message_id'       => $result['wa_message_id'],
+                'contact_phone'       => $phone,
+                'whatsapp_contact_id' => $contact->id,
+                'direction'           => 'out',
+                'source'              => 'api',
+                'msg_type'            => 'template',
+                'body'                => WhatsappFollowupCadenceService::TEMPLATE_NAME,
+                'is_history'          => false,
+                'wa_timestamp'        => now(),
+            ]);
+        } else {
+            $touch->update(['notes' => 'send failed: ' . $result['error']]);
+        }
+    }
+
+    /** Contacts past the fixed 60-day cadence, still active, idle 30+ days -- one more WhatsApp touch, generated on the fly. */
+    private function runLongTermDrip(WhatsappCloudSender $cloud, $account, bool $dry): int
+    {
+        $sent = 0;
+        if (!$account) {
+            return 0;
+        }
+        $cutoff = now()->subDays(WhatsappFollowupCadenceService::LONG_TERM_DRIP_DAYS)->toDateString();
+
+        $candidates = WhatsappContact::withoutGlobalScopes()
+            ->whereNull('client_id')
+            ->whereNotIn('label', ['paid', 'order_complete'])
+            ->whereNull('followup_opt_out_at')
+            ->whereDoesntHave('followupTouches', fn ($q) => $q->where('status', 'pending'))
+            ->whereDoesntHave('followups', fn ($q) => $q->whereIn('outcome', ['not_interested', 'converted']))
+            ->get();
+
+        foreach ($candidates as $contact) {
+            if (!$contact->phone) {
+                continue;
+            }
+
+            $lastTouchAt = $contact->followupTouches()
+                ->whereIn('status', ['sent', 'done'])
+                ->orderByDesc('scheduled_for')
+                ->value('scheduled_for');
+
+            if (!$lastTouchAt || $lastTouchAt > $cutoff) {
+                continue;
+            }
+
+            $dayMark = (int) $contact->created_at->diffInDays(now());
+
+            if ($dry) {
+                $this->line("[dry-drip] WhatsApp template -> {$contact->phone}");
+                $sent++;
+                continue;
+            }
+
+            $touch = WhatsappFollowupTouch::create([
+                'tenant_id'           => $contact->tenant_id,
+                'whatsapp_contact_id' => $contact->id,
+                'channel'             => 'whatsapp',
+                'day_mark'            => $dayMark,
+                'scheduled_for'       => now()->toDateString(),
+                'status'              => 'pending',
+            ]);
+
+            $this->sendTouch($cloud, $account, $touch, $contact);
+            $sent++;
+        }
+
+        return $sent;
+    }
+}

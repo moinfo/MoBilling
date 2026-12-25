@@ -411,6 +411,40 @@ class McpInternalController extends Controller
     }
 
     /**
+     * Due/overdue call touches from the follow-up cadence -- a "call queue" meant to be pushed
+     * into an external calendar (Google Calendar etc.) so a scheduled call is never silently
+     * skipped. A touch keeps appearing here every day it stays pending; it only drops off once
+     * a real call is logged via add_whatsapp_followup (which closes the oldest pending call
+     * touch) or the lead's cadence otherwise stops (converted/opted out/not interested).
+     */
+    public function listWhatsappCallQueue(Request $request)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        $touches = \App\Models\WhatsappFollowupTouch::where('channel', 'call')
+            ->where('status', 'pending')
+            ->where('scheduled_for', '<=', now()->toDateString())
+            ->with('contact:id,name,phone,label')
+            ->orderBy('scheduled_for')
+            ->get();
+
+        $queue = $touches->filter(fn ($t) => $t->contact)->map(fn ($t) => [
+            'touch_id'      => $t->id,
+            'contact_id'    => $t->contact->id,
+            'name'          => $t->contact->name,
+            'phone'         => $t->contact->phone,
+            'label'         => $t->contact->label,
+            'day_mark'      => $t->day_mark,
+            'scheduled_for' => $t->scheduled_for->toDateString(),
+            // scheduled_for is always <= today here, so this is always >= 0 (0 = due today).
+            'days_overdue'  => (int) now()->startOfDay()->diffInDays($t->scheduled_for),
+        ])->values();
+
+        return response()->json(['queue' => $queue]);
+    }
+
+    /**
      * Pesapal payment link for one of our own invoices, so Claude can text the customer a
      * "pay here" link instead of just the invoice number. Forwards to the real public checkout
      * endpoint (no auth — the same one a customer's own browser hits), deliberately NOT

@@ -1468,6 +1468,7 @@ Route::prefix('mcp-internal')->group(function () {
     Route::post('/whatsapp-messages/send', [McpInternalController::class, 'sendWhatsappMessage']);
     Route::post('/whatsapp-history/import', [McpInternalController::class, 'importWhatsappHistory']);
     Route::get('/whatsapp-history/status', [McpInternalController::class, 'whatsappHistoryStatus']);
+    Route::get('/whatsapp-call-queue', [McpInternalController::class, 'listWhatsappCallQueue']);
 
     Route::prefix('whatsapp-contacts')->group(function () {
         Route::get('/stats', [McpInternalController::class, 'contactStats']);

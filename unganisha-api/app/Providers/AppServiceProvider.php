@@ -35,5 +35,7 @@ class AppServiceProvider extends ServiceProvider
         Document::observe(DocumentObserver::class);
         // Collector alert when a client pays an invoice assigned for debt collection
         \App\Models\PaymentIn::observe(\App\Observers\PaymentInObserver::class);
+        // New WhatsApp lead -> generate its 60-day follow-up cadence (SMS + call touches)
+        \App\Models\WhatsappContact::observe(\App\Observers\WhatsappContactObserver::class);
     }
 }
