@@ -39,6 +39,23 @@ class WhatsappContactController extends Controller
                   ->orWhere('phone', 'like', "%{$request->search}%");
             });
         }
+        if ($request->campaign_id) {
+            $query->where('campaign_id', $request->campaign_id);
+        }
+        // "Assigned to" a user means the current owner (created_by) -- the same column
+        // claim/unclaim/assign act on; assigned_to is a separate, unused legacy column.
+        if ($request->assigned_to) {
+            $query->where('created_by', $request->assigned_to);
+        }
+        if ($request->followup) {
+            $today = now('Africa/Dar_es_Salaam')->toDateString();
+            $query->whereNotNull('next_followup_date');
+            if ($request->followup === 'today') {
+                $query->where('next_followup_date', $today);
+            } elseif ($request->followup === 'overdue') {
+                $query->where('next_followup_date', '<', $today);
+            }
+        }
 
         return response()->json($query->get());
     }
