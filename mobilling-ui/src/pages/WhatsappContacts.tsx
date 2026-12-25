@@ -78,6 +78,15 @@ export default function WhatsappContacts() {
   const stats = statsData?.data;
   const campaigns = campaignsData?.data ?? [];
 
+  const conversations = contacts
+    .filter((c) => c.last_inbound_at || c.last_outbound_at)
+    .sort((a, b) => {
+      const aAt = [a.last_inbound_at, a.last_outbound_at].filter(Boolean).sort().at(-1) ?? '';
+      const bAt = [b.last_inbound_at, b.last_outbound_at].filter(Boolean).sort().at(-1) ?? '';
+      return bAt.localeCompare(aAt);
+    });
+  const awaitingReplyCount = conversations.filter((c) => c.last_inbound_at && (!c.last_outbound_at || c.last_inbound_at > c.last_outbound_at)).length;
+
   const deleteMutation = useMutation({
     mutationFn: deleteContact,
     onSuccess: () => {
@@ -236,6 +245,11 @@ export default function WhatsappContacts() {
       <Tabs value={tab} onChange={(v) => setTab(v ?? 'contacts')}>
         <Tabs.List>
           {can('whatsapp_contacts.read') && <Tabs.Tab value="contacts" leftSection={<IconUsers size={14} />}>Contacts</Tabs.Tab>}
+          {can('whatsapp_contacts.messages') && (
+            <Tabs.Tab value="messages" leftSection={<IconMessageCircle size={14} />}>
+              Messages {awaitingReplyCount > 0 && <Badge size="xs" ml={4} color="red">{awaitingReplyCount}</Badge>}
+            </Tabs.Tab>
+          )}
           {can('whatsapp_campaigns.read') && (
             <Tabs.Tab value="campaigns" leftSection={<IconSpeakerphone size={14} />}>
               Ad Campaigns {campaigns.length > 0 && <Badge size="xs" ml={4}>{campaigns.length}</Badge>}
@@ -373,15 +387,17 @@ export default function WhatsappContacts() {
                               </ActionIcon>
                             </Tooltip>
                           )}
-                          <Tooltip label={c.last_inbound_at && (!c.last_outbound_at || c.last_inbound_at > c.last_outbound_at) ? 'Messages — awaiting reply' : 'Messages'}>
-                            <ActionIcon
-                              variant="light"
-                              color={c.last_inbound_at && (!c.last_outbound_at || c.last_inbound_at > c.last_outbound_at) ? 'red' : 'blue'}
-                              onClick={() => setMessageContact(c)}
-                            >
-                              <IconMessageCircle size={15} />
-                            </ActionIcon>
-                          </Tooltip>
+                          {can('whatsapp_contacts.messages') && (
+                            <Tooltip label={c.last_inbound_at && (!c.last_outbound_at || c.last_inbound_at > c.last_outbound_at) ? 'Messages — awaiting reply' : 'Messages'}>
+                              <ActionIcon
+                                variant="light"
+                                color={c.last_inbound_at && (!c.last_outbound_at || c.last_inbound_at > c.last_outbound_at) ? 'red' : 'blue'}
+                                onClick={() => setMessageContact(c)}
+                              >
+                                <IconMessageCircle size={15} />
+                              </ActionIcon>
+                            </Tooltip>
+                          )}
                           {can('whatsapp_contacts.convert') && !c.client_id && (
                             <Tooltip label="Convert to Client">
                               <ActionIcon variant="light" color="green" onClick={() => setConvertContact(c)}>
@@ -407,6 +423,54 @@ export default function WhatsappContacts() {
               </Table>
             </Table.ScrollContainer>
           </Stack>
+        </Tabs.Panel>
+
+        {/* Messages Tab */}
+        <Tabs.Panel value="messages" pt="md">
+          <Table.ScrollContainer minWidth={600}>
+            <Table highlightOnHover>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>Name</Table.Th>
+                  <Table.Th>Phone</Table.Th>
+                  <Table.Th>Stage</Table.Th>
+                  <Table.Th>Last activity</Table.Th>
+                  <Table.Th>Status</Table.Th>
+                  <Table.Th></Table.Th>
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {conversations.length === 0 ? (
+                  <Table.Tr><Table.Td colSpan={6}><Text c="dimmed" ta="center" py="md">No conversations yet</Text></Table.Td></Table.Tr>
+                ) : conversations.map((c) => {
+                  const awaitingReply = !!c.last_inbound_at && (!c.last_outbound_at || c.last_inbound_at > c.last_outbound_at);
+                  const lastAt = [c.last_inbound_at, c.last_outbound_at].filter(Boolean).sort().at(-1);
+                  return (
+                    <Table.Tr key={c.id} style={{ cursor: 'pointer' }} onClick={() => setMessageContact(c)}>
+                      <Table.Td fw={c.is_important ? 600 : 400}>{c.name}</Table.Td>
+                      <Table.Td><Text size="sm">{c.phone}</Text></Table.Td>
+                      <Table.Td>
+                        <Badge color={LABEL_META[c.label].color} variant="light">{LABEL_META[c.label].label}</Badge>
+                      </Table.Td>
+                      <Table.Td>
+                        <Text size="sm" c="dimmed">{lastAt ? new Date(lastAt).toLocaleString() : '—'}</Text>
+                      </Table.Td>
+                      <Table.Td>
+                        {awaitingReply
+                          ? <Badge color="red" variant="light">Awaiting reply</Badge>
+                          : <Badge color="gray" variant="light">Replied</Badge>}
+                      </Table.Td>
+                      <Table.Td>
+                        <ActionIcon variant="light" color={awaitingReply ? 'red' : 'blue'} onClick={(e) => { e.stopPropagation(); setMessageContact(c); }}>
+                          <IconMessageCircle size={15} />
+                        </ActionIcon>
+                      </Table.Td>
+                    </Table.Tr>
+                  );
+                })}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
         </Tabs.Panel>
 
         {/* Campaigns Tab */}

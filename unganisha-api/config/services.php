@@ -31,6 +31,7 @@ return [
         'es_config_id'          => env('META_ES_CONFIG_ID'),
         'graph_version'         => env('META_GRAPH_VERSION', 'v27.0'),
         'webhook_verify_token'  => env('WA_WEBHOOK_VERIFY_TOKEN'),
+        'system_user_token'     => env('WA_SYSTEM_USER_TOKEN'),
     ],
 
 

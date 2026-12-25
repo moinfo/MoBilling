@@ -220,6 +220,117 @@ class McpInternalController extends Controller
         );
     }
 
+    /**
+     * One-time manual import of a customer's old WhatsApp Web chat, for numbers where
+     * Meta's smb_app_data history sync isn't available (not onboarded via Embedded
+     * Signup). Writes only to our own whatsapp_messages table as is_history=1,
+     * source=manual_web — never sends a WhatsApp message, never touches webhook-sourced
+     * rows. wa_message_id is a deterministic hash so re-running the same import is a
+     * no-op (dedup), not a duplicate.
+     */
+    public function importWhatsappHistory(Request $request)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        $data = $request->validate([
+            'phone'                => 'required|string',
+            'contact_name'         => 'nullable|string',
+            'messages'             => 'required|array|min:1|max:200',
+            'messages.*.direction' => ['required', Rule::in(['in', 'out'])],
+            'messages.*.sent_at'   => 'required|date',
+            'messages.*.text'      => 'required|string',
+            'messages.*.kind'      => ['nullable', Rule::in(['text', 'image', 'document', 'audio', 'video', 'other'])],
+        ]);
+
+        foreach ($data['messages'] as $i => $m) {
+            if (\Carbon\Carbon::parse($m['sent_at'])->isFuture()) {
+                return response()->json(['message' => "messages.$i.sent_at is in the future."], 422);
+            }
+        }
+
+        $account = \App\Models\WhatsappAccount::where('phone_number_id', '1547708075328655')->first();
+        if (!$account) {
+            return response()->json(['message' => 'WhatsApp account not configured.'], 422);
+        }
+
+        $phone = preg_replace('/\D+/', '', $data['phone']);
+        $last9 = \App\Support\PhoneNumber::last9($phone);
+        $contactBefore = \App\Models\WhatsappContact::query()
+            ->get(['id', 'phone'])
+            ->first(fn ($c) => \App\Support\PhoneNumber::last9($c->phone) === $last9);
+
+        $linker = app(\App\Services\Whatsapp\WhatsappMessageLinker::class);
+        $contact = $linker->findOrCreateContact($account, $phone, $data['contact_name'] ?? null, null);
+
+        $inserted = 0;
+        $skipped = 0;
+        foreach ($data['messages'] as $m) {
+            $waMessageId = 'hist_' . sha1($phone . '|' . $m['direction'] . '|' . $m['sent_at'] . '|' . $m['text']);
+            if (\App\Models\WhatsappMessage::where('wa_message_id', $waMessageId)->exists()) {
+                $skipped++;
+                continue;
+            }
+            \App\Models\WhatsappMessage::create([
+                'account_id'          => $account->id,
+                'wa_message_id'       => $waMessageId,
+                'contact_phone'       => $phone,
+                'whatsapp_contact_id' => $contact->id,
+                'direction'           => $m['direction'],
+                'source'              => 'manual_web',
+                'msg_type'            => $m['kind'] ?? 'text',
+                'body'                => mb_substr($m['text'], 0, 4096),
+                'is_history'          => true,
+                'wa_timestamp'        => $m['sent_at'],
+            ]);
+            $inserted++;
+        }
+
+        \Illuminate\Support\Facades\Log::info('mcp_internal.import_whatsapp_history', [
+            'phone' => $phone,
+            'count' => count($data['messages']),
+            'inserted' => $inserted,
+            'skipped_duplicates' => $skipped,
+        ]);
+
+        return response()->json([
+            'inserted'           => $inserted,
+            'skipped_duplicates' => $skipped,
+            'contact_id'         => $contact->id,
+            'created_contact'    => !$contactBefore,
+        ]);
+    }
+
+    /** Read-only: how much manual history has been imported, overall or for one phone. */
+    public function whatsappHistoryStatus(Request $request)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        $phone = $request->query('phone');
+        $base = \App\Models\WhatsappMessage::where('source', 'manual_web')->where('is_history', true);
+
+        if ($phone) {
+            $digits = preg_replace('/\D+/', '', (string) $phone);
+            $row = (clone $base)->where('contact_phone', $digits)
+                ->selectRaw('count(*) as count, min(wa_timestamp) as oldest, max(wa_timestamp) as newest')
+                ->first();
+            return response()->json([
+                'phone'  => $digits,
+                'count'  => (int) $row->count,
+                'oldest' => $row->oldest,
+                'newest' => $row->newest,
+            ]);
+        }
+
+        $rows = $base->selectRaw('contact_phone, count(*) as count, min(wa_timestamp) as oldest, max(wa_timestamp) as newest')
+            ->groupBy('contact_phone')
+            ->orderByDesc('count')
+            ->get();
+
+        return response()->json(['by_phone' => $rows]);
+    }
+
     /** WhatsApp Campaigns ("Ad Campaigns" tab) — same forward-to-real-controller pattern. */
     public function listCampaigns(Request $request)
     {
