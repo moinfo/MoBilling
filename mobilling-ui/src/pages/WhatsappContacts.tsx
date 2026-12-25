@@ -19,7 +19,7 @@ import {
 import { getAssignableUsers, AssignableUser } from '../api/users';
 import { getCampaigns, deleteCampaign } from '../api/whatsappCampaigns';
 import { WhatsappCampaign } from '../api/whatsappCampaigns';
-import { getFollowupCalendar } from '../api/whatsappFollowups';
+import { getFollowupCalendar, getCallQueue, getWhatsappQueue } from '../api/whatsappFollowups';
 import { CalendarDay } from '../api/dashboard';
 import WhatsappContactForm from '../components/WhatsApp/WhatsappContactForm';
 import ConvertToClientModal from '../components/WhatsApp/ConvertToClientModal';
@@ -83,9 +83,23 @@ export default function WhatsappContacts() {
     enabled: can('whatsapp_contacts.log'),
   });
 
+  const { data: callQueueData } = useQuery({
+    queryKey: ['whatsapp-call-queue'],
+    queryFn: getCallQueue,
+    enabled: can('whatsapp_contacts.log'),
+  });
+
+  const { data: whatsappQueueData } = useQuery({
+    queryKey: ['whatsapp-whatsapp-queue'],
+    queryFn: getWhatsappQueue,
+    enabled: can('whatsapp_contacts.log'),
+  });
+
   const contacts = contactsData?.data ?? [];
   const stats = statsData?.data;
   const campaigns = campaignsData?.data ?? [];
+  const callQueue = callQueueData?.data ?? [];
+  const whatsappQueue = whatsappQueueData?.data ?? [];
 
   const followupCalendarDays: CalendarDay[] = useMemo(() => {
     const byDate: Record<string, CalendarDay> = {};
@@ -278,7 +292,15 @@ export default function WhatsappContacts() {
             </Tabs.Tab>
           )}
           {can('whatsapp_contacts.log') && (
-            <Tabs.Tab value="calendar" leftSection={<IconCalendar size={14} />}>Calendar</Tabs.Tab>
+            <>
+              <Tabs.Tab value="calls_today" leftSection={<IconPhone size={14} />}>
+                Calls Today {callQueue.length > 0 && <Badge size="xs" ml={4} color={callQueue.some((c) => c.days_overdue > 0) ? 'red' : 'teal'}>{callQueue.length}</Badge>}
+              </Tabs.Tab>
+              <Tabs.Tab value="whatsapp_today" leftSection={<IconBrandWhatsapp size={14} />}>
+                WhatsApp Today {whatsappQueue.length > 0 && <Badge size="xs" ml={4} color="green">{whatsappQueue.length}</Badge>}
+              </Tabs.Tab>
+              <Tabs.Tab value="calendar" leftSection={<IconCalendar size={14} />}>Calendar</Tabs.Tab>
+            </>
           )}
         </Tabs.List>
 
@@ -569,6 +591,93 @@ export default function WhatsappContacts() {
                     </Table.Tr>
                   );
                 })}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+        </Tabs.Panel>
+
+        {/* Calls Today Tab — actionable call queue, due or overdue right now */}
+        <Tabs.Panel value="calls_today" pt="md">
+          <Table.ScrollContainer minWidth={600}>
+            <Table highlightOnHover>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th w={40}>#</Table.Th>
+                  <Table.Th>Name</Table.Th>
+                  <Table.Th>Phone</Table.Th>
+                  <Table.Th>Day</Table.Th>
+                  <Table.Th>Status</Table.Th>
+                  <Table.Th></Table.Th>
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {callQueue.length === 0 ? (
+                  <Table.Tr><Table.Td colSpan={6}><Text c="dimmed" ta="center" py="md">No calls due today</Text></Table.Td></Table.Tr>
+                ) : callQueue.map((q, idx) => (
+                  <Table.Tr key={q.touch_id}>
+                    <Table.Td><Text size="sm" c="dimmed">{idx + 1}</Text></Table.Td>
+                    <Table.Td>{q.name}</Table.Td>
+                    <Table.Td>
+                      <Anchor href={`https://wa.me/${q.phone.replace(/\D/g, '')}`} target="_blank" size="sm">{q.phone}</Anchor>
+                    </Table.Td>
+                    <Table.Td><Text size="sm" c="dimmed">Siku {q.day_mark}</Text></Table.Td>
+                    <Table.Td>
+                      {q.days_overdue > 0
+                        ? <Badge color="red" variant="light">Overdue {q.days_overdue}d</Badge>
+                        : <Badge color="teal" variant="light">Due today</Badge>}
+                    </Table.Td>
+                    <Table.Td>
+                      <Button
+                        size="xs" variant="light" color="teal"
+                        onClick={() => {
+                          const full = contacts.find((c) => c.id === q.contact_id);
+                          if (full) setFollowupContact(full);
+                        }}
+                      >
+                        Log Call
+                      </Button>
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+        </Tabs.Panel>
+
+        {/* WhatsApp Today Tab — who the daily cadence cron will message today (pending = not yet sent) */}
+        <Tabs.Panel value="whatsapp_today" pt="md">
+          <Text size="xs" c="dimmed" mb="sm">
+            Sent automatically by the daily cron (09:00 Africa/Dar_es_Salaam) using the approved "lead_check_in" template. This list is who is still pending — it empties out once the cron has run for the day.
+          </Text>
+          <Table.ScrollContainer minWidth={600}>
+            <Table highlightOnHover>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th w={40}>#</Table.Th>
+                  <Table.Th>Name</Table.Th>
+                  <Table.Th>Phone</Table.Th>
+                  <Table.Th>Day</Table.Th>
+                  <Table.Th>Status</Table.Th>
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {whatsappQueue.length === 0 ? (
+                  <Table.Tr><Table.Td colSpan={5}><Text c="dimmed" ta="center" py="md">None pending — either already sent today, or none due</Text></Table.Td></Table.Tr>
+                ) : whatsappQueue.map((q, idx) => (
+                  <Table.Tr key={q.touch_id}>
+                    <Table.Td><Text size="sm" c="dimmed">{idx + 1}</Text></Table.Td>
+                    <Table.Td>{q.name}</Table.Td>
+                    <Table.Td>
+                      <Anchor href={`https://wa.me/${q.phone.replace(/\D/g, '')}`} target="_blank" size="sm">{q.phone}</Anchor>
+                    </Table.Td>
+                    <Table.Td><Text size="sm" c="dimmed">Siku {q.day_mark}</Text></Table.Td>
+                    <Table.Td>
+                      {q.days_overdue > 0
+                        ? <Badge color="red" variant="light">Overdue {q.days_overdue}d</Badge>
+                        : <Badge color="green" variant="light">Pending today</Badge>}
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>

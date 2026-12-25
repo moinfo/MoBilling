@@ -52,6 +52,33 @@ class WhatsappFollowupController extends Controller
         return response()->json(null, 204);
     }
 
+    /** Calls (or, with ?channel=whatsapp, WhatsApp sends) due today or overdue, right now. */
+    public function callQueue(Request $request)
+    {
+        $channel = $request->query('channel', 'call') === 'whatsapp' ? 'whatsapp' : 'call';
+
+        $touches = \App\Models\WhatsappFollowupTouch::where('channel', $channel)
+            ->where('status', 'pending')
+            ->where('scheduled_for', '<=', now()->toDateString())
+            ->with('contact:id,name,phone,label')
+            ->orderBy('scheduled_for')
+            ->get();
+
+        return response()->json(
+            $touches->filter(fn ($t) => $t->contact)->map(fn ($t) => [
+                'touch_id'      => $t->id,
+                'contact_id'    => $t->contact->id,
+                'name'          => $t->contact->name,
+                'phone'         => $t->contact->phone,
+                'label'         => $t->contact->label,
+                'day_mark'      => $t->day_mark,
+                'scheduled_for' => $t->scheduled_for->toDateString(),
+                // scheduled_for is always <= today here, so this is always >= 0 (0 = due today).
+                'days_overdue'  => (int) now()->startOfDay()->diffInDays($t->scheduled_for),
+            ])->values()
+        );
+    }
+
     /** Every pending cadence touch (call + WhatsApp) across all leads, for the Calendar tab. */
     public function calendar()
     {

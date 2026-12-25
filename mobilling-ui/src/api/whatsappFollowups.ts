@@ -49,3 +49,20 @@ export interface FollowupCalendarTouch {
 
 export const getFollowupCalendar = () =>
   api.get<FollowupCalendarTouch[]>('/whatsapp-followup-calendar');
+
+export interface CallQueueEntry {
+  touch_id: string;
+  contact_id: string;
+  name: string;
+  phone: string;
+  label: string;
+  day_mark: number;
+  scheduled_for: string;
+  days_overdue: number;
+}
+
+export const getCallQueue = () =>
+  api.get<CallQueueEntry[]>('/whatsapp-call-queue');
+
+export const getWhatsappQueue = () =>
+  api.get<CallQueueEntry[]>('/whatsapp-call-queue', { params: { channel: 'whatsapp' } });
