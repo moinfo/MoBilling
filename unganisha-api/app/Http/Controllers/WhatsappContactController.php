@@ -126,6 +126,46 @@ class WhatsappContactController extends Controller
     }
 
     /**
+     * Streams a WhatsApp media attachment (image/document/audio/video) on demand. Meta's
+     * media_id only resolves to a short-lived authenticated URL -- never a public/hotlinkable
+     * one -- so the actual bytes are fetched here with our access token and proxied, rather
+     * than exposing that token to the browser or storing the file ourselves.
+     */
+    public function media(\App\Models\WhatsappMessage $whatsappMessage)
+    {
+        $contact = $whatsappMessage->contact;
+        if ($contact) {
+            $this->authorizeAccess($contact);
+        }
+
+        if (!$whatsappMessage->media_id) {
+            abort(404, 'This message has no media.');
+        }
+
+        $account = \App\Models\WhatsappAccount::where('phone_number_id', '1547708075328655')->first();
+        if (!$account) {
+            abort(404, 'WhatsApp account not configured.');
+        }
+
+        $ver = config('services.meta_whatsapp.graph_version');
+        $lookup = \Illuminate\Support\Facades\Http::withToken($account->access_token)
+            ->get("https://graph.facebook.com/{$ver}/{$whatsappMessage->media_id}");
+
+        if (!$lookup->successful() || !$lookup->json('url')) {
+            abort(502, 'Could not resolve media from Meta.');
+        }
+
+        $file = \Illuminate\Support\Facades\Http::withToken($account->access_token)->get($lookup->json('url'));
+        if (!$file->successful()) {
+            abort(502, 'Could not download media from Meta.');
+        }
+
+        return response($file->body(), 200, [
+            'Content-Type' => $whatsappMessage->media_mime ?? $lookup->json('mime_type') ?? 'application/octet-stream',
+        ]);
+    }
+
+    /**
      * A user may only act on contacts they registered, unless they hold the
      * view_all permission.
      */

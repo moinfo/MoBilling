@@ -20,3 +20,11 @@ export interface WhatsappMessage {
 
 export const getContactMessages = (contactId: string) =>
   api.get<WhatsappMessage[]>(`/whatsapp-contacts/${contactId}/messages`);
+
+// Meta's media_id only resolves to a short-lived, auth-required URL -- the backend proxies it,
+// and since our API auth is a Bearer token (not a cookie), a plain <img src=...> can't carry
+// that header, so this fetches the bytes via axios and hands back a local blob URL instead.
+export const getMessageMediaBlobUrl = async (messageId: string): Promise<string> => {
+  const res = await api.get(`/whatsapp-messages/${messageId}/media`, { responseType: 'blob' });
+  return URL.createObjectURL(res.data as Blob);
+};
