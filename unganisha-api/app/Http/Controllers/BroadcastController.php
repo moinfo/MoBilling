@@ -457,6 +457,9 @@ class BroadcastController extends Controller
 
         return \App\Models\WhatsappContact::query()
             ->whereNotNull('phone')->where('phone', '!=', '')
+            // Opting out of the automated follow-up cadence must mean no further automated
+            // contact at all, not just that one queue -- broadcasts targeting this source honor it too.
+            ->whereNull('followup_opt_out_at')
             ->get(['id', 'name', 'phone'])
             ->filter(function ($c) use ($selectedPhones) {
                 return $selectedPhones === null || in_array($this->normalizePhone($c->phone), $selectedPhones, true);

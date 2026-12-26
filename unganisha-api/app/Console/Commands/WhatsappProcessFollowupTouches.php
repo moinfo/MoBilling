@@ -22,7 +22,16 @@ class WhatsappProcessFollowupTouches extends Command
     protected $signature = 'whatsapp:process-followup-touches {--dry-run}';
     protected $description = 'Send due WhatsApp lead follow-up messages and surface due call touches';
 
+    /**
+     * Sanity ceiling, not a real daily quota -- the stagger (whatsapp:seed-followup-cadence,
+     * ~20/day) keeps normal volume far below this. If a bug ever makes more touches due on one
+     * day than this, something is wrong (stagger broken, double-seeded, cron run twice) and
+     * blasting everyone anyway would be worse than stopping and alerting.
+     */
+    private const MAX_SENDS_PER_RUN = 300;
+
     private int $failedSends = 0;
+    private int $skippedAlreadyMessagedToday = 0;
 
     public function handle(WhatsappCloudSender $cloud): int
     {
@@ -40,6 +49,21 @@ class WhatsappProcessFollowupTouches extends Command
             ->where('scheduled_for', '<=', now()->toDateString())
             ->with(['contact' => fn ($q) => $q->withoutGlobalScopes()])
             ->get();
+
+        $dueWhatsappCount = $dueTouches->where('channel', 'whatsapp')->count();
+        if (!$dry && $dueWhatsappCount > self::MAX_SENDS_PER_RUN) {
+            CronLog::create([
+                'tenant_id'   => $tenantId,
+                'command'     => $this->signature,
+                'description' => 'Aborted: ' . $dueWhatsappCount . ' WhatsApp touches due at once, above the ' . self::MAX_SENDS_PER_RUN . ' sanity ceiling -- sent nothing, needs a human look.',
+                'results'     => ['due' => $dueWhatsappCount],
+                'status'      => 'failed',
+                'started_at'  => $startedAt,
+                'finished_at' => now(),
+            ]);
+            $this->error("Aborted: {$dueWhatsappCount} WhatsApp touches due at once, above the sanity ceiling of " . self::MAX_SENDS_PER_RUN . '.');
+            return self::FAILURE;
+        }
 
         foreach ($dueTouches as $touch) {
             $contact = $touch->contact;
@@ -77,7 +101,8 @@ class WhatsappProcessFollowupTouches extends Command
 
         $dripped = $this->runLongTermDrip($cloud, $account, $dry);
 
-        $summary = "{$sentCount} WhatsApp message(s) sent, {$surfacedCalls} call touch(es) surfaced, {$dripped} long-term drip message(s) sent, {$this->failedSends} failed.";
+        $summary = "{$sentCount} WhatsApp message(s) sent, {$surfacedCalls} call touch(es) surfaced, {$dripped} long-term drip message(s) sent, "
+            . "{$this->failedSends} failed, {$this->skippedAlreadyMessagedToday} skipped (already messaged today).";
         $this->info(($dry ? 'Dry run: ' : '') . $summary);
 
         if (!$dry) {
@@ -85,7 +110,10 @@ class WhatsappProcessFollowupTouches extends Command
                 'tenant_id'   => $tenantId,
                 'command'     => $this->signature,
                 'description' => $summary,
-                'results'     => ['sent' => $sentCount, 'calls_surfaced' => $surfacedCalls, 'dripped' => $dripped, 'failed' => $this->failedSends],
+                'results'     => [
+                    'sent' => $sentCount, 'calls_surfaced' => $surfacedCalls, 'dripped' => $dripped,
+                    'failed' => $this->failedSends, 'skipped_already_messaged' => $this->skippedAlreadyMessagedToday,
+                ],
                 // Not "no touches were due today" (failedSends stays 0 then too) -- only a
                 // real send error counts as a cron failure worth alerting on.
                 'status'      => $this->failedSends > 0 ? 'failed' : 'success',
@@ -99,6 +127,18 @@ class WhatsappProcessFollowupTouches extends Command
 
     private function sendTouch(WhatsappCloudSender $cloud, $account, WhatsappFollowupTouch $touch, WhatsappContact $contact): void
     {
+        // A staff broadcast (or anything else) may have already messaged this contact today --
+        // never pile a second automated WhatsApp message on top in the same day.
+        $alreadyToday = $contact->messages()
+            ->where('direction', 'out')
+            ->whereDate('wa_timestamp', now()->toDateString())
+            ->exists();
+        if ($alreadyToday) {
+            $touch->update(['status' => 'sent', 'completed_at' => now(), 'notes' => 'skipped: already messaged today']);
+            $this->skippedAlreadyMessagedToday++;
+            return;
+        }
+
         $phone = preg_replace('/\D+/', '', $contact->phone);
         $result = $cloud->sendTemplate(
             $account,

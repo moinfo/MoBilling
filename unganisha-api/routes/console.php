@@ -23,6 +23,7 @@ Schedule::command('domains:process-renewals')->dailyAt('06:30')->withoutOverlapp
 Schedule::command('domains:send-expiry-reminders')->dailyAt('08:45')->withoutOverlapping();
 Schedule::command('whatsapp:process-followup-touches')->dailyAt('09:00')->timezone('Africa/Dar_es_Salaam')->withoutOverlapping();
 Schedule::command('whatsapp:waba-health-check')->hourly()->withoutOverlapping();
+Schedule::command('whatsapp:purge-old-messages')->weeklyOn(1, '02:00')->withoutOverlapping();
 Schedule::command('subscriptions:expire')->dailyAt('06:00')->withoutOverlapping();
 Schedule::command('invoices:process-recurring')->dailyAt('07:00')->withoutOverlapping();
 Schedule::command('followups:process')->dailyAt('07:30')->withoutOverlapping();

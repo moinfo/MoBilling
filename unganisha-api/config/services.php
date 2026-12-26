@@ -33,6 +33,10 @@ return [
         'webhook_verify_token'  => env('WA_WEBHOOK_VERIFY_TOKEN'),
         'system_user_token'     => env('WA_SYSTEM_USER_TOKEN'),
         'health_alert_emails'   => env('WA_HEALTH_ALERT_EMAILS', 'mohamed.amiry@moinfo.co.tz'),
+        // Data-minimization (Tanzania PDPA 2022): how long WhatsApp message CONTENT is kept
+        // before whatsapp:purge-old-messages deletes it. Default 2 years; the lead/contact
+        // record itself is never affected by this.
+        'message_retention_days' => env('WA_MESSAGE_RETENTION_DAYS', 730),
     ],
 
 
