@@ -52,7 +52,11 @@ class WhatsappContact extends Model
      */
     public function followupCadenceActive(): bool
     {
-        if ($this->client_id || in_array($this->label, ['paid', 'order_complete'], true)) {
+        // 'lead' is the only stage the automated nurture cadence is for -- any label past it
+        // (new_customer, new_order, follow_up, pending_payment, paid, order_complete) means
+        // either a real conversion or a human already actively working them, so the blind
+        // automated touches should stop regardless of whether client_id ever got set.
+        if ($this->client_id || $this->label !== 'lead') {
             return false;
         }
         if ($this->followup_opt_out_at) {

@@ -181,7 +181,7 @@ class WhatsappProcessFollowupTouches extends Command
         $candidates = WhatsappContact::withoutGlobalScopes()
             ->where('tenant_id', config('services.mcp_internal.tenant_id'))
             ->whereNull('client_id')
-            ->whereNotIn('label', ['paid', 'order_complete'])
+            ->where('label', 'lead')
             ->whereNull('followup_opt_out_at')
             ->whereDoesntHave('followupTouches', fn ($q) => $q->where('status', 'pending'))
             ->whereDoesntHave('followups', fn ($q) => $q->whereIn('outcome', ['not_interested', 'converted']))
