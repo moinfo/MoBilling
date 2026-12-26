@@ -72,6 +72,21 @@ class WhatsappContactController extends Controller
             'phone'              => [
                 'required', 'string', 'max:50',
                 Rule::unique('whatsapp_contacts')->where('tenant_id', $tenantId),
+                // The exact-string rule above misses format variants of the same number
+                // ("0712345678" vs "+255712345678") -- last9 catches those too.
+                function ($attribute, $value, $fail) use ($tenantId) {
+                    $last9 = \App\Support\PhoneNumber::last9($value);
+                    if (!$last9) {
+                        return;
+                    }
+                    $exists = WhatsappContact::withoutGlobalScopes()
+                        ->where('tenant_id', $tenantId)
+                        ->get(['phone'])
+                        ->contains(fn ($c) => \App\Support\PhoneNumber::last9($c->phone) === $last9);
+                    if ($exists) {
+                        $fail('A contact with this phone number already exists.');
+                    }
+                },
             ],
             'label'              => 'required|in:lead,new_customer,new_order,follow_up,pending_payment,paid,order_complete',
             'is_important'       => 'boolean',
@@ -137,6 +152,20 @@ class WhatsappContactController extends Controller
             'phone'              => [
                 'sometimes', 'string', 'max:50',
                 Rule::unique('whatsapp_contacts')->where('tenant_id', $tenantId)->ignore($whatsappContact->id),
+                function ($attribute, $value, $fail) use ($tenantId, $whatsappContact) {
+                    $last9 = \App\Support\PhoneNumber::last9($value);
+                    if (!$last9) {
+                        return;
+                    }
+                    $exists = WhatsappContact::withoutGlobalScopes()
+                        ->where('tenant_id', $tenantId)
+                        ->where('id', '!=', $whatsappContact->id)
+                        ->get(['phone'])
+                        ->contains(fn ($c) => \App\Support\PhoneNumber::last9($c->phone) === $last9);
+                    if ($exists) {
+                        $fail('A contact with this phone number already exists.');
+                    }
+                },
             ],
             'label'              => 'sometimes|in:lead,new_customer,new_order,follow_up,pending_payment,paid,order_complete',
             'is_important'       => 'boolean',
