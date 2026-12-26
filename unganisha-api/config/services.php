@@ -32,6 +32,7 @@ return [
         'graph_version'         => env('META_GRAPH_VERSION', 'v27.0'),
         'webhook_verify_token'  => env('WA_WEBHOOK_VERIFY_TOKEN'),
         'system_user_token'     => env('WA_SYSTEM_USER_TOKEN'),
+        'health_alert_emails'   => env('WA_HEALTH_ALERT_EMAILS', 'mohamed.amiry@moinfo.co.tz'),
     ],
 
 
