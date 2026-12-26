@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Models\CronLog;
 use App\Models\WhatsappContact;
 use App\Models\WhatsappFollowupTouch;
 use App\Services\Whatsapp\WhatsappCloudSender;
@@ -21,8 +22,11 @@ class WhatsappProcessFollowupTouches extends Command
     protected $signature = 'whatsapp:process-followup-touches {--dry-run}';
     protected $description = 'Send due WhatsApp lead follow-up messages and surface due call touches';
 
+    private int $failedSends = 0;
+
     public function handle(WhatsappCloudSender $cloud): int
     {
+        $startedAt = now();
         $dry = (bool) $this->option('dry-run');
         $sentCount = 0;
         $surfacedCalls = 0;
@@ -73,8 +77,22 @@ class WhatsappProcessFollowupTouches extends Command
 
         $dripped = $this->runLongTermDrip($cloud, $account, $dry);
 
-        $this->info(($dry ? 'Dry run: ' : '')
-            . "{$sentCount} WhatsApp message(s) sent, {$surfacedCalls} call touch(es) surfaced, {$dripped} long-term drip message(s) sent.");
+        $summary = "{$sentCount} WhatsApp message(s) sent, {$surfacedCalls} call touch(es) surfaced, {$dripped} long-term drip message(s) sent, {$this->failedSends} failed.";
+        $this->info(($dry ? 'Dry run: ' : '') . $summary);
+
+        if (!$dry) {
+            CronLog::create([
+                'tenant_id'   => $tenantId,
+                'command'     => $this->signature,
+                'description' => $summary,
+                'results'     => ['sent' => $sentCount, 'calls_surfaced' => $surfacedCalls, 'dripped' => $dripped, 'failed' => $this->failedSends],
+                // Not "no touches were due today" (failedSends stays 0 then too) -- only a
+                // real send error counts as a cron failure worth alerting on.
+                'status'      => $this->failedSends > 0 ? 'failed' : 'success',
+                'started_at'  => $startedAt,
+                'finished_at' => now(),
+            ]);
+        }
 
         return self::SUCCESS;
     }
@@ -107,6 +125,7 @@ class WhatsappProcessFollowupTouches extends Command
             ]);
         } else {
             $touch->update(['notes' => 'send failed: ' . $result['error']]);
+            $this->failedSends++;
         }
     }
 

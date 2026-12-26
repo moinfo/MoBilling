@@ -2,9 +2,11 @@
 
 namespace App\Console\Commands;
 
+use App\Models\CronLog;
 use App\Models\User;
 use App\Models\WhatsappAccount;
 use App\Models\WhatsappFollowupTouch;
+use App\Models\WhatsappWebhookLog;
 use App\Notifications\WhatsappWabaUnhealthyNotification;
 use App\Services\Whatsapp\WhatsappFollowupCadenceService;
 use Illuminate\Console\Command;
@@ -84,6 +86,26 @@ class WhatsappWabaHealthCheck extends Command
             ->count();
         if ($recentFailures >= self::FAILURE_THRESHOLD) {
             $issues[] = "{$recentFailures} follow-up send(s) failed in the last 24h";
+        }
+
+        // The daily cadence cron runs at 09:00 Africa/Dar_es_Salaam -- if it's well past that
+        // (grace period for a late/slow run) and today has no CronLog row at all, it silently
+        // didn't run (queue worker down, scheduler not firing, timezone misconfiguration, etc).
+        $localNow = $now->copy()->timezone('Africa/Dar_es_Salaam');
+        if ($localNow->hour >= 10) {
+            $ranToday = CronLog::where('command', 'whatsapp:process-followup-touches')
+                ->whereDate('created_at', $localNow->toDateString())
+                ->exists();
+            if (!$ranToday) {
+                $issues[] = 'The 09:00 daily follow-up cron has not run today';
+            }
+        }
+
+        // A genuinely dead webhook (token revoked, subscription dropped, app unpublished)
+        // delivers nothing at all -- not even Meta's own test pings -- for days.
+        $lastWebhookAt = WhatsappWebhookLog::max('received_at');
+        if (!$lastWebhookAt || \Carbon\Carbon::parse($lastWebhookAt)->lt($now->copy()->subHours(72))) {
+            $issues[] = 'No webhook delivery of any kind in the last 72h -- the webhook may be disconnected';
         }
 
         $healthy = empty($issues);
