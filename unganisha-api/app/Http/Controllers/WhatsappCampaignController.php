@@ -55,6 +55,44 @@ class WhatsappCampaignController extends Controller
         return round($paid - $refunded, 2);
     }
 
+    /** Every client this campaign converted, with their invoices — the detail behind the revenue figure. */
+    public function payers(WhatsappCampaign $whatsappCampaign)
+    {
+        $clientIds = WhatsappContact::withoutGlobalScopes()
+            ->where('campaign_id', $whatsappCampaign->id)
+            ->whereNotNull('client_id')
+            ->pluck('client_id')
+            ->unique()
+            ->values();
+
+        if ($clientIds->isEmpty()) {
+            return response()->json([]);
+        }
+
+        $clients = \App\Models\Client::withoutGlobalScopes()->whereIn('id', $clientIds)->get(['id', 'name', 'phone', 'email']);
+
+        $invoicesByClient = \App\Models\Document::withoutGlobalScopes()
+            ->whereIn('client_id', $clientIds)
+            ->where('type', 'invoice')
+            ->orderByDesc('date')
+            ->get(['id', 'client_id', 'document_number', 'date', 'total', 'status'])
+            ->groupBy('client_id');
+
+        return response()->json($clients->map(fn ($c) => [
+            'client_id' => $c->id,
+            'name'      => $c->name,
+            'phone'     => $c->phone,
+            'email'     => $c->email,
+            'invoices'  => $invoicesByClient->get($c->id, collect())->map(fn ($d) => [
+                'id'              => $d->id,
+                'document_number' => $d->document_number,
+                'date'            => $d->date?->toDateString(),
+                'total'           => (float) $d->total,
+                'status'          => $d->status,
+            ])->values(),
+        ])->values());
+    }
+
     public function store(Request $request)
     {
         $data = $request->validate([

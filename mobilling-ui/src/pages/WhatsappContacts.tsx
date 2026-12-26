@@ -24,6 +24,7 @@ import { CalendarDay } from '../api/dashboard';
 import WhatsappContactForm from '../components/WhatsApp/WhatsappContactForm';
 import ConvertToClientModal from '../components/WhatsApp/ConvertToClientModal';
 import CampaignForm from '../components/WhatsApp/CampaignForm';
+import CampaignPayersModal from '../components/WhatsApp/CampaignPayersModal';
 import FollowupDrawer from '../components/WhatsApp/FollowupDrawer';
 import MessageThreadDrawer from '../components/WhatsApp/MessageThreadDrawer';
 import ActivityCalendar from '../components/Dashboard/ActivityCalendar';
@@ -56,6 +57,7 @@ export default function WhatsappContacts() {
   const [messageContact, setMessageContact] = useState<WhatsappContact | null>(null);
   const [reassignContact, setReassignContact] = useState<WhatsappContact | null>(null);
   const [reassignUserId, setReassignUserId] = useState<string | null>(null);
+  const [payersCampaign, setPayersCampaign] = useState<WhatsappCampaign | null>(null);
 
   const params: Record<string, string> = {};
   if (search) params.search = search;
@@ -576,6 +578,13 @@ export default function WhatsappContacts() {
                       </Table.Td>
                       <Table.Td>
                         <Group gap={4} justify="flex-end">
+                          {camp.converted_count > 0 && (
+                            <Tooltip label="View paying customers & invoices">
+                              <ActionIcon variant="light" color="green" onClick={() => setPayersCampaign(camp)}>
+                                <IconUserCheck size={15} />
+                              </ActionIcon>
+                            </Tooltip>
+                          )}
                           {can('whatsapp_campaigns.update') && (
                             <ActionIcon variant="light" onClick={() => { setEditCampaign(camp); setCampaignFormOpened(true); }}>
                               <IconEdit size={15} />
@@ -692,6 +701,11 @@ export default function WhatsappContacts() {
       <WhatsappContactForm opened={formOpened} onClose={() => setFormOpened(false)} contact={editContact} />
       <ConvertToClientModal contact={convertContact} onClose={() => setConvertContact(null)} />
       <CampaignForm opened={campaignFormOpened} onClose={() => setCampaignFormOpened(false)} campaign={editCampaign} />
+      <CampaignPayersModal
+        campaignId={payersCampaign?.id ?? null}
+        campaignName={payersCampaign?.name ?? null}
+        onClose={() => setPayersCampaign(null)}
+      />
       <FollowupDrawer contact={followupContact} onClose={() => setFollowupContact(null)} />
       <MessageThreadDrawer contact={messageContact} onClose={() => setMessageContact(null)} />
 

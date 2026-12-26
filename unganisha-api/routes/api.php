@@ -722,6 +722,7 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'tenant'])->group(function ()
 
     // WhatsApp Campaigns
     Route::middleware('permission:whatsapp_campaigns.read')->get('/whatsapp-campaigns', [\App\Http\Controllers\WhatsappCampaignController::class, 'index']);
+    Route::middleware('permission:whatsapp_campaigns.read')->get('/whatsapp-campaigns/{whatsappCampaign}/payers', [\App\Http\Controllers\WhatsappCampaignController::class, 'payers']);
     Route::middleware('permission:whatsapp_campaigns.create')->post('/whatsapp-campaigns', [\App\Http\Controllers\WhatsappCampaignController::class, 'store']);
     Route::middleware('permission:whatsapp_campaigns.update')->put('/whatsapp-campaigns/{whatsappCampaign}', [\App\Http\Controllers\WhatsappCampaignController::class, 'update']);
     Route::middleware('permission:whatsapp_campaigns.delete')->delete('/whatsapp-campaigns/{whatsappCampaign}', [\App\Http\Controllers\WhatsappCampaignController::class, 'destroy']);

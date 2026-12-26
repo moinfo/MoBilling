@@ -25,3 +25,22 @@ export const updateCampaign = (id: string, data: Partial<WhatsappCampaign>) =>
 
 export const deleteCampaign = (id: string) =>
   api.delete(`/whatsapp-campaigns/${id}`);
+
+export interface CampaignPayerInvoice {
+  id: string;
+  document_number: string;
+  date: string | null;
+  total: number;
+  status: string;
+}
+
+export interface CampaignPayer {
+  client_id: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  invoices: CampaignPayerInvoice[];
+}
+
+export const getCampaignPayers = (id: string) =>
+  api.get<CampaignPayer[]>(`/whatsapp-campaigns/${id}/payers`);
