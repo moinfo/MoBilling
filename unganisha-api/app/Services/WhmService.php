@@ -281,6 +281,12 @@ class WhmService
         return $this->cpanelApi($user, 'Fileman', 'delete_file', ['path' => $path]);
     }
 
+    /** Writes/overwrites a file's full content -- e.g. dropping a landing page where there is none yet. */
+    public function writeFileContent(string $user, string $dir, string $file, string $content): array
+    {
+        return $this->cpanelApi($user, 'Fileman', 'save_file_content', ['dir' => $dir, 'file' => $file, 'content' => $content]);
+    }
+
     /**
      * One account's cron jobs — Cron::listcron (API2), which unlike
      * fetchcron excludes the SHELL/MAILTO environment lines and gives a
