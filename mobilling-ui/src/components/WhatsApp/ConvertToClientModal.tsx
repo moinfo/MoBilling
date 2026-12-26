@@ -46,6 +46,8 @@ export default function ConvertToClientModal({ contact, onClose }: Props) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['whatsapp-contacts'] });
       qc.invalidateQueries({ queryKey: ['whatsapp-stats'] });
+      // Converting a campaign-attributed lead changes that campaign's Converted/Revenue/Cost figures.
+      qc.invalidateQueries({ queryKey: ['whatsapp-campaigns'] });
       notifications.show({ message: 'Contact converted to client', color: 'green' });
       onClose();
     },

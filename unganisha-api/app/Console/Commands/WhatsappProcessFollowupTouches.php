@@ -28,8 +28,10 @@ class WhatsappProcessFollowupTouches extends Command
         $surfacedCalls = 0;
 
         $account = $cloud->account();
+        $tenantId = config('services.mcp_internal.tenant_id');
 
         $dueTouches = WhatsappFollowupTouch::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
             ->where('status', 'pending')
             ->where('scheduled_for', '<=', now()->toDateString())
             ->with(['contact' => fn ($q) => $q->withoutGlobalScopes()])
@@ -118,6 +120,7 @@ class WhatsappProcessFollowupTouches extends Command
         $cutoff = now()->subDays(WhatsappFollowupCadenceService::LONG_TERM_DRIP_DAYS)->toDateString();
 
         $candidates = WhatsappContact::withoutGlobalScopes()
+            ->where('tenant_id', config('services.mcp_internal.tenant_id'))
             ->whereNull('client_id')
             ->whereNotIn('label', ['paid', 'order_complete'])
             ->whereNull('followup_opt_out_at')

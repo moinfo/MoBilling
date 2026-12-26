@@ -15,7 +15,6 @@ import { Alert } from '@mantine/core';
 import { IconAlertCircle } from '@tabler/icons-react';
 import { useState } from 'react';
 import { getCampaigns } from '../../api/whatsappCampaigns';
-import { getAssignableUsers } from '../../api/users';
 import { getServices } from '../../api/marketingServices';
 import { Link } from 'react-router-dom';
 import { notifications } from '@mantine/notifications';
@@ -41,17 +40,11 @@ export default function WhatsappContactForm({ opened, onClose, contact }: Props)
   const apiServices = (servicesData?.data ?? []).map(s => s.name);
   const serviceOptions = [...apiServices, ...extraServiceOptions.filter(e => !apiServices.includes(e))];
 
-  const { data: usersData } = useQuery({
-    queryKey: ['assignable-users'],
-    queryFn: getAssignableUsers,
-  });
-
   const { data: campaignsData } = useQuery({
     queryKey: ['whatsapp-campaigns'],
     queryFn: getCampaigns,
   });
 
-  const userOptions = (usersData?.data?.data ?? []).map((u: any) => ({ value: u.id, label: u.name }));
   const campaignOptions = (campaignsData?.data ?? []).map((c) => ({ value: c.id, label: c.name }));
 
   const form = useForm({
@@ -65,7 +58,6 @@ export default function WhatsappContactForm({ opened, onClose, contact }: Props)
       notes: '',
       services: [] as string[],
       next_followup_date: null as Date | null,
-      assigned_to: null as string | null,
     },
   });
 
@@ -81,7 +73,6 @@ export default function WhatsappContactForm({ opened, onClose, contact }: Props)
         notes: contact.notes ?? '',
         services: contact.services ?? [],
         next_followup_date: contact.next_followup_date ? new Date(contact.next_followup_date) : null,
-        assigned_to: contact.assigned_to ?? null,
       });
     } else {
       form.reset();
@@ -192,8 +183,6 @@ export default function WhatsappContactForm({ opened, onClose, contact }: Props)
           />
 
           <DatePickerInput label="Next Follow-up Date" clearable {...form.getInputProps('next_followup_date')} />
-
-          <Select label="Assigned To" data={userOptions} clearable searchable {...form.getInputProps('assigned_to')} />
 
           <Textarea label="Notes" rows={3} {...form.getInputProps('notes')} />
 

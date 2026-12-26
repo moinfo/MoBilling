@@ -69,6 +69,13 @@ export default function WhatsappContacts() {
     queryFn: () => getContacts(params),
   });
 
+  // Unfiltered -- the Messages tab must never silently inherit the Contacts tab's
+  // search/label/source filters (it would hide conversations and undercount awaiting_reply).
+  const { data: allContactsData } = useQuery({
+    queryKey: ['whatsapp-contacts', {}],
+    queryFn: () => getContacts({}),
+  });
+
   const { data: statsData } = useQuery({
     queryKey: ['whatsapp-stats'],
     queryFn: getStats,
@@ -116,7 +123,7 @@ export default function WhatsappContacts() {
     return Object.values(byDate);
   }, [followupCalendarData]);
 
-  const conversations = contacts
+  const conversations = (allContactsData?.data ?? [])
     .filter((c) => c.last_inbound_at || c.last_outbound_at)
     .sort((a, b) => {
       const aAt = [a.last_inbound_at, a.last_outbound_at].filter(Boolean).sort().at(-1) ?? '';

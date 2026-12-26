@@ -34,6 +34,7 @@ class WhatsappSeedFollowupCadence extends Command
         $priorityCampaignId = $this->option('priority-campaign-id') ?? '01a2ac04-72e8-7344-8894-09bf0cd37eb4';
 
         $contacts = WhatsappContact::withoutGlobalScopes()
+            ->where('tenant_id', config('services.mcp_internal.tenant_id'))
             ->whereDoesntHave('followupTouches')
             ->orderByRaw('campaign_id = ? desc', [$priorityCampaignId])
             ->orderByDesc('created_at')

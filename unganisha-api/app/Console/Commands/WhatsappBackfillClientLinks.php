@@ -24,10 +24,11 @@ class WhatsappBackfillClientLinks extends Command
     public function handle(): int
     {
         $dry = (bool) $this->option('dry-run');
+        $tenantId = config('services.mcp_internal.tenant_id');
 
-        $contacts = WhatsappContact::withoutGlobalScopes()->whereNull('client_id')->get();
+        $contacts = WhatsappContact::withoutGlobalScopes()->where('tenant_id', $tenantId)->whereNull('client_id')->get();
 
-        $clients = Client::withoutGlobalScopes()->whereNotNull('phone')->get(['id', 'name', 'phone']);
+        $clients = Client::withoutGlobalScopes()->where('tenant_id', $tenantId)->whereNotNull('phone')->get(['id', 'name', 'phone']);
         $byLast9 = [];
         foreach ($clients as $c) {
             $k = PhoneNumber::last9($c->phone);

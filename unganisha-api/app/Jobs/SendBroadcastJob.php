@@ -89,8 +89,19 @@ class SendBroadcastJob implements ShouldQueue
 
         $sent = $broadcast->sent_client_ids ?? [];
         $failed = $broadcast->failed_client_ids ?? [];
+        // If this job is re-run from scratch (queue worker restart after retry_after elapses,
+        // a stale reservation picked up again, etc.), never re-message someone already recorded
+        // as sent/failed on this broadcast -- real customers would otherwise get duplicated.
+        $alreadyProcessed = array_flip(array_merge(
+            array_column($sent, 'key'),
+            array_column($failed, 'key'),
+        ));
 
         foreach ($this->recipients as $recipient) {
+            if (isset($alreadyProcessed[$recipient['key']])) {
+                continue;
+            }
+
             // WhatsApp ad leads: our own +255 689 011 111 Cloud API account, not the
             // MoSMS-routed WhatsAppService every other recipient uses -- they only ever
             // messaged that number, so a reply from a different one would be unrecognizable.
@@ -167,22 +178,39 @@ class SendBroadcastJob implements ShouldQueue
     private function sendToWhatsappContact(WhatsappCloudSender $cloud, $account, array $recipient, ?string $body): array
     {
         $phone = preg_replace('/\D+/', '', $recipient['phone']);
+        $contact = WhatsappContact::withoutGlobalScopes()->find($recipient['contact_id']);
 
-        $lastInboundAt = WhatsappContact::withoutGlobalScopes()
-            ->find($recipient['contact_id'])
-            ?->messages()->where('direction', 'in')->max('wa_timestamp');
-
+        $lastInboundAt = $contact?->messages()->where('direction', 'in')->max('wa_timestamp');
         $withinWindow = $lastInboundAt && now()->diffInHours($lastInboundAt) < 24;
 
-        if ($withinWindow && $body) {
-            return $cloud->sendText($account, $phone, $body);
+        $sentBody = $withinWindow && $body ? $body : null;
+        $result = $sentBody
+            ? $cloud->sendText($account, $phone, $sentBody)
+            : $cloud->sendTemplate(
+                $account, $phone,
+                WhatsappFollowupCadenceService::TEMPLATE_NAME,
+                WhatsappFollowupCadenceService::TEMPLATE_LANGUAGE,
+                [$recipient['name'] ?: 'Mteja']
+            );
+
+        // Same as every other WhatsApp send path -- without this, a broadcast message never
+        // shows up in the contact's own message thread (Messages tab / MessageThreadDrawer).
+        if ($result['ok'] && $contact) {
+            \App\Models\WhatsappMessage::create([
+                'tenant_id'           => $contact->tenant_id,
+                'account_id'          => $account->id,
+                'wa_message_id'       => $result['wa_message_id'],
+                'contact_phone'       => $phone,
+                'whatsapp_contact_id' => $contact->id,
+                'direction'           => 'out',
+                'source'              => 'api',
+                'msg_type'            => $sentBody ? 'text' : 'template',
+                'body'                => $sentBody ?? WhatsappFollowupCadenceService::TEMPLATE_NAME,
+                'is_history'          => false,
+                'wa_timestamp'        => now(),
+            ]);
         }
 
-        return $cloud->sendTemplate(
-            $account, $phone,
-            WhatsappFollowupCadenceService::TEMPLATE_NAME,
-            WhatsappFollowupCadenceService::TEMPLATE_LANGUAGE,
-            [$recipient['name'] ?: 'Mteja']
-        );
+        return $result;
     }
 }

@@ -8,8 +8,21 @@ use Illuminate\Http\Request;
 
 class WhatsappFollowupController extends Controller
 {
+    /** Same ownership rule as WhatsappContactController: admins (view_all), the owner, or a shared/unowned contact. */
+    private function authorizeAccess(WhatsappContact $contact): void
+    {
+        $user = auth()->user();
+        if (!$user->hasPermission('whatsapp_contacts.view_all')
+            && !is_null($contact->created_by)
+            && $contact->created_by !== $user->id) {
+            abort(403, 'You can only manage contacts you registered.');
+        }
+    }
+
     public function index(WhatsappContact $whatsappContact)
     {
+        $this->authorizeAccess($whatsappContact);
+
         return response()->json(
             $whatsappContact->followups()->with('user:id,name')->get()
         );
@@ -17,6 +30,8 @@ class WhatsappFollowupController extends Controller
 
     public function store(Request $request, WhatsappContact $whatsappContact)
     {
+        $this->authorizeAccess($whatsappContact);
+
         $data = $request->validate([
             'call_date'          => 'required|date',
             'outcome'            => 'required|in:answered,no_answer,callback,interested,not_interested,converted',
@@ -48,6 +63,12 @@ class WhatsappFollowupController extends Controller
 
     public function destroy(WhatsappContact $whatsappContact, WhatsappFollowup $followup)
     {
+        $this->authorizeAccess($whatsappContact);
+
+        if ($followup->whatsapp_contact_id !== $whatsappContact->id) {
+            abort(404);
+        }
+
         $followup->delete();
         return response()->json(null, 204);
     }

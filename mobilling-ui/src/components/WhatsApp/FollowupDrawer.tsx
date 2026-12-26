@@ -69,6 +69,11 @@ export default function FollowupDrawer({ contact, onClose }: Props) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['wa-followups', contact?.id] });
       qc.invalidateQueries({ queryKey: ['whatsapp-contacts'] });
+      // Logging a call also closes a pending cadence call-touch and may move
+      // next_followup_date server-side -- all three surface that elsewhere.
+      qc.invalidateQueries({ queryKey: ['whatsapp-call-queue'] });
+      qc.invalidateQueries({ queryKey: ['whatsapp-whatsapp-queue'] });
+      qc.invalidateQueries({ queryKey: ['whatsapp-followup-calendar'] });
       notifications.show({ message: 'Follow-up logged', color: 'green' });
       setNotes('');
       setNextDate(null);
