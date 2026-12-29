@@ -61,6 +61,26 @@ class InvoicePaymentController extends Controller
     }
 
     /**
+     * Public: download the invoice PDF -- view/download only, never a write.
+     * Reachable only via a Laravel-signed URL (route middleware 'signed'); an
+     * invalid/tampered/expired signature 403s before this method ever runs,
+     * so there is no way to enumerate another client's invoice by guessing
+     * document ids here, unlike show()/checkout() above which are plain UUIDs.
+     */
+    public function publicDownloadPdf(string $documentId)
+    {
+        $doc = Document::withoutGlobalScopes()->with(['items', 'client', 'tenant'])->findOrFail($documentId);
+
+        if ($doc->type !== 'invoice') {
+            abort(404, 'Document is not an invoice.');
+        }
+
+        $pdf = app(\App\Services\PdfService::class)->generate($doc);
+
+        return $pdf->download("{$doc->document_number}.pdf");
+    }
+
+    /**
      * Public: Initiate Pesapal payment for an invoice.
      */
     public function checkout(Request $request, string $documentId)

@@ -154,6 +154,12 @@ Route::post('/pay/{document}/checkout', [InvoicePaymentController::class, 'check
 Route::get('/pay/{document}/status/{payment}', [InvoicePaymentController::class, 'status']);
 Route::get('/pay/status/by-tracking', [InvoicePaymentController::class, 'statusByTracking']);
 
+// Public invoice PDF -- no auth, but requires a valid Laravel signature
+// (minted by McpInternalController::publicInvoiceLinks) so a document id
+// alone is never enough to fetch someone else's invoice PDF.
+Route::get('/invoices/{document}/pdf', [InvoicePaymentController::class, 'publicDownloadPdf'])
+    ->middleware('signed')->name('invoices.public-pdf');
+
 // Public WiFi hotspot voucher checkout (walk-in buyer, no account, no auth)
 Route::get('/public/wifi/{router}', [\App\Http\Controllers\Public\WifiCheckoutController::class, 'show']);
 Route::post('/public/wifi/{router}/checkout', [\App\Http\Controllers\Public\WifiCheckoutController::class, 'checkout'])
@@ -1488,6 +1494,7 @@ Route::prefix('mcp-internal')->group(function () {
     Route::post('/clients', [McpInternalController::class, 'createClient']);
     Route::post('/orders', [McpInternalController::class, 'createOrder']);
     Route::post('/invoices/{documentId}/payment-link', [McpInternalController::class, 'getPaymentLink']);
+    Route::get('/invoices/links', [McpInternalController::class, 'getInvoiceLinks']);
     Route::get('/whatsapp-messages', [McpInternalController::class, 'listMessages']);
     Route::post('/whatsapp-messages/send', [McpInternalController::class, 'sendWhatsappMessage']);
     Route::post('/whatsapp-history/import', [McpInternalController::class, 'importWhatsappHistory']);

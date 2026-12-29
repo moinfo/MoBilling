@@ -120,7 +120,7 @@ class McpInternalController extends Controller
                         $payload['message'] = ($payload['message'] ?? '') .
                             " Note: .{$tld} is Name.com-managed here — NOT bundled or charged with this hosting order. Place a separate create_order against the \"Domain Registration .{$tld}\" product to register {$label}.";
 
-                        return response()->json($payload, $response->getStatusCode());
+                        return $this->withInvoiceLinks($payload, $response->getStatusCode());
                     }
 
                     return $response;
@@ -134,7 +134,53 @@ class McpInternalController extends Controller
             }
         }
 
-        return app(PortalOrderController::class)->store($request);
+        $response = app(PortalOrderController::class)->store($request);
+        $payload  = $response->getData(true);
+        if ($response->getStatusCode() < 300 && is_array($payload)) {
+            return $this->withInvoiceLinks($payload, $response->getStatusCode());
+        }
+
+        return $response;
+    }
+
+    /**
+     * Adds view_url/pdf_url to a create_order-shaped {data:{document_id,...}}
+     * payload, when a document_id is present and resolves. Best-effort: if
+     * anything about link minting fails, the order's own response is still
+     * returned unchanged rather than masking a successful order as an error.
+     */
+    private function withInvoiceLinks(array $payload, int $status)
+    {
+        $documentId = $payload['data']['document_id'] ?? null;
+        if ($documentId) {
+            $doc = \App\Models\Document::withoutGlobalScopes()->find($documentId);
+            if ($doc) {
+                $payload['data'] = array_merge($payload['data'], $this->publicInvoiceLinks($doc));
+            }
+        }
+
+        return response()->json($payload, $status);
+    }
+
+    /**
+     * Public, client-facing links for an invoice: view_url is the existing
+     * public /pay/{id} page (already unauthenticated, view/pay-only — no
+     * signature needed, nothing new). pdf_url is a 30-day Laravel-signed link
+     * to the new public PDF route — signed because, unlike /pay/{id}, there
+     * was previously no public PDF route at all; the signature makes it
+     * tamper-proof and time-limited from day one. Minted fresh on every call,
+     * so callers always get a non-expired link.
+     */
+    private function publicInvoiceLinks(\App\Models\Document $document): array
+    {
+        $tenant = $document->tenant ?? \App\Models\Tenant::withoutGlobalScopes()->find($document->tenant_id);
+
+        return [
+            'view_url' => $tenant->portalUrl("/pay/{$document->id}"),
+            'pdf_url' => \Illuminate\Support\Facades\URL::temporarySignedRoute(
+                'invoices.public-pdf', now()->addDays(30), ['document' => $document->id]
+            ),
+        ];
     }
 
     /**
@@ -250,7 +296,7 @@ class McpInternalController extends Controller
             'document_id' => $document->id, 'document_number' => $document->document_number,
         ]);
 
-        return response()->json([
+        return $this->withInvoiceLinks([
             'data' => [
                 'domain_id'       => $domainModel->id,
                 'document_id'     => $document->id,
@@ -683,6 +729,25 @@ class McpInternalController extends Controller
         }
 
         return app(InvoicePaymentController::class)->checkout($request, $documentId);
+    }
+
+    /**
+     * view_url + pdf_url for an existing invoice (get_invoice_link), by
+     * invoice_id or document_number — same resolution as recordPayment.
+     */
+    public function getInvoiceLinks(Request $request)
+    {
+        $this->assertKey($request);
+        $mcpUser  = $this->actingUser();
+        $tenantId = $mcpUser->tenant_id;
+
+        $doc = $this->findInvoiceForPayment($request, $tenantId);
+        abort_unless($doc, 404, 'Invoice not found.');
+
+        return response()->json(['data' => $this->publicInvoiceLinks($doc) + [
+            'document_id'     => $doc->id,
+            'document_number' => $doc->document_number,
+        ]]);
     }
 
     /** WhatsApp Campaigns ("Ad Campaigns" tab) — same forward-to-real-controller pattern. */
