@@ -10,6 +10,7 @@ use App\Models\WhatsappContact;
 use App\Models\WhatsappFollowup;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
@@ -89,7 +90,175 @@ class McpInternalController extends Controller
         Auth::setUser($mcpUser);
         $request->setUserResolver(fn () => $mcpUser);
 
+        $tenantId = $mcpUser->tenant_id;
+        $mode     = $request->input('domain_mode', 'existing');
+        $label    = strtolower(trim((string) $request->input('label', '')));
+
+        // PortalOrderController::store() has no Name.com driver — it only
+        // knows how to check/register via the FRED EPP registrar. Any
+        // register/transfer for a Name.com-managed TLD (e.g. .com on this
+        // tenant) must be handled here instead of forwarded as-is.
+        if (in_array($mode, ['register', 'transfer'], true) && $label !== '' && str_contains($label, '.')) {
+            $tld     = strtolower(explode('.', $label, 2)[1]);
+            $pricing = \App\Models\DomainTld::priceFor($tenantId, $tld);
+
+            if ($pricing && $pricing->registrar === 'namecom') {
+                $product = \App\Models\ProductService::withoutGlobalScopes()
+                    ->where('tenant_id', $tenantId)->where('is_active', true)->whereNull('deleted_at')
+                    ->find($request->input('product_service_id'));
+
+                if ($product && $product->provisioning_type === 'whm_cpanel') {
+                    // Bundled hosting + Name.com domain: place the hosting order
+                    // without attempting to bundle/charge the domain (so
+                    // free_domain never waives it, and it's never mis-registered
+                    // via the FRED driver). The domain itself must be ordered
+                    // separately against its own "Domain Registration .TLD" product.
+                    $request->merge(['domain_mode' => 'existing']);
+                    $response = app(PortalOrderController::class)->store($request);
+                    $payload  = $response->getData(true);
+                    if ($response->getStatusCode() < 300 && is_array($payload)) {
+                        $payload['message'] = ($payload['message'] ?? '') .
+                            " Note: .{$tld} is Name.com-managed here — NOT bundled or charged with this hosting order. Place a separate create_order against the \"Domain Registration .{$tld}\" product to register {$label}.";
+
+                        return response()->json($payload, $response->getStatusCode());
+                    }
+
+                    return $response;
+                }
+
+                // Standalone domain-registration product (e.g. "Domain
+                // Registration .COM") — handled entirely here, mirroring
+                // DomainController::order() (Domain + sent invoice, no
+                // subscription; real registration deferred to invoice payment).
+                return $this->createNameComDomainOrder($request, $tenantId, $mcpUser, $pricing, $label, $tld);
+            }
+        }
+
         return app(PortalOrderController::class)->store($request);
+    }
+
+    /**
+     * Name.com-managed domain order (e.g. .com on this tenant) placed via
+     * create_order for a standalone domain-registration product. Mirrors
+     * DomainController::order() exactly — Domain (pending) + invoice (sent),
+     * no ClientSubscription — because PortalOrderController::store() has no
+     * Name.com driver. Real registration happens only once the invoice is
+     * paid, via the existing namecom branch in DocumentObserver.
+     */
+    private function createNameComDomainOrder(
+        Request $request,
+        string $tenantId,
+        User $mcpUser,
+        \App\Models\DomainTld $pricing,
+        string $domain,
+        string $tld
+    ) {
+        $data = $request->validate([
+            'product_service_id' => ['required', 'uuid',
+                Rule::exists('product_services', 'id')->where('tenant_id', $tenantId)->where('is_active', true)->whereNull('deleted_at')],
+            'client_id'   => ['required', 'uuid', Rule::exists('clients', 'id')->where('tenant_id', $tenantId)],
+            'years'       => 'nullable|integer|min:1|max:10',
+            'domain_mode' => 'required|in:register,transfer',
+            'auth_info'   => 'required_if:domain_mode,transfer|nullable|string|max:255',
+        ]);
+
+        $action = $data['domain_mode'];
+        $years  = (int) ($data['years'] ?? 1);
+
+        if (\App\Models\Domain::withoutGlobalScopes()->where('name', $domain)
+            ->whereNotIn('status', ['cancelled', 'transferred_out'])->exists()) {
+            return response()->json(['message' => "{$domain} already exists in our system."], 422);
+        }
+        if ($action !== 'register') {
+            return response()->json(['message' => "Transfers of .{$tld} (Name.com) are not supported via create_order — use the Domains page."], 422);
+        }
+        if ($years < $pricing->years_min || $years > $pricing->years_max) {
+            return response()->json(['message' => "Registration period must be between {$pricing->years_min} and {$pricing->years_max} years."], 422);
+        }
+
+        try {
+            $check = app(\App\Services\Registrar\DomainRegistrarManager::class)->checkFor($tenantId, $domain, $pricing);
+            if (!$check['available']) {
+                return response()->json(['message' => "{$domain} is not available: " . ($check['reason'] ?? 'taken')], 422);
+            }
+        } catch (\App\Exceptions\RegistrarApiException $e) {
+            return response()->json(['message' => 'Registry check failed: ' . $e->getMessage()], 422);
+        }
+
+        $unitPrice = (float) $pricing->register_price;
+        $total     = round($unitPrice * $years, 2);
+
+        [$domainModel, $document] = \Illuminate\Support\Facades\DB::transaction(function () use ($data, $domain, $tenantId, $total, $unitPrice, $pricing, $years, $mcpUser) {
+            $document = \App\Models\Document::withoutGlobalScopes()->create([
+                'tenant_id'       => $tenantId,
+                'client_id'       => $data['client_id'],
+                'type'            => 'invoice',
+                'document_number' => app(\App\Services\DocumentNumberService::class)->generate('invoice', $tenantId),
+                'date'            => now()->toDateString(),
+                'due_date'        => now()->addDays(7)->toDateString(),
+                'subtotal'        => $total,
+                'discount_amount' => 0,
+                'tax_amount'      => 0,
+                'total'           => $total,
+                'status'          => 'sent',
+                'notes'           => "Domain register: {$domain} ({$years} year(s)) — via MCP",
+                'created_by'      => $mcpUser->id,
+            ]);
+
+            $document->items()->create([
+                'item_type'   => 'service',
+                'description' => "Register domain {$domain} — {$years} year(s)",
+                'quantity'    => $years,
+                'price'       => $unitPrice,
+                'tax_percent' => 0,
+                'tax_amount'  => 0,
+                'total'       => $total,
+            ]);
+
+            $domainModel = \App\Models\Domain::reviveOrCreate([
+                'tenant_id'            => $tenantId,
+                'client_id'            => $data['client_id'],
+                'registrar_account_id' => null,
+                'name'                 => $domain,
+                'status'               => 'pending',
+                'auto_renew'           => false,
+                'epp_auth_info'        => $data['auth_info'] ?? null,
+                'meta'                 => [
+                    'pending_action'    => 'register',
+                    'pending_years'     => $years,
+                    'order_document_id' => $document->id,
+                    'unmanaged'         => $pricing->is_unmanaged,
+                    'registrar'         => 'namecom',
+                    'namecom_years'     => $years,
+                ],
+            ]);
+
+            return [$domainModel, $document];
+        });
+
+        try {
+            $document->loadMissing('client');
+            if ($document->client && ($document->client->phone || $document->client->email)) {
+                $document->client->notifyNow(new \App\Notifications\InvoiceSentNotification($document));
+            }
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
+        Log::info('MCP create_order (namecom domain)', [
+            'domain' => $domain, 'tld' => $tld, 'years' => $years,
+            'document_id' => $document->id, 'document_number' => $document->document_number,
+        ]);
+
+        return response()->json([
+            'data' => [
+                'domain_id'       => $domainModel->id,
+                'document_id'     => $document->id,
+                'document_number' => $document->document_number,
+                'total'           => (float) $document->total,
+            ],
+            'message' => "Order created — invoice {$document->document_number}. Once paid, {$domain} enters the Name.com registration queue on the Domains page.",
+        ], 201);
     }
 
     /**
@@ -543,5 +712,773 @@ class McpInternalController extends Controller
         $this->assertKey($request);
         $this->impersonate($request);
         return app(WhatsappCampaignController::class)->destroy(WhatsappCampaign::findOrFail($id));
+    }
+
+    /**
+     * Hosting upgrade/downgrade quote + apply — same math as the portal's own
+     * Upgrade/Downgrade screen (PortalHostingController::upgradeOptions/upgrade), because
+     * both call the exact same App\Services\Hosting\PlanChangeService methods for the
+     * charge/credit. That service has no auth() dependency for the methods used here, so
+     * this never needs to impersonate a user the way the other MCP endpoints above do.
+     *
+     * Downgrades are refused in v1: the admin path applies a downgrade immediately with a
+     * live WHM package switch (PlanChangeService::apply(), no invoice, no payment gate) —
+     * this endpoint must never trigger that unattended, so staff use the admin panel for those.
+     */
+    private function findHostingSubscriptions(Request $request, string $tenantId)
+    {
+        $query = \App\Models\ClientSubscription::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->whereHas('productService', fn ($q) => $q->withoutGlobalScopes()->where('provisioning_type', 'whm_cpanel'))
+            ->with(['productService', 'client']);
+
+        if ($request->filled('service_id')) {
+            return $query->where('id', $request->service_id)->get();
+        }
+
+        abort_unless($request->filled('label'), 422, 'Provide either service_id or label.');
+
+        return $query->where('label', $request->label)
+            ->whereIn('status', ['active', 'suspended'])
+            ->get();
+    }
+
+    private function ambiguousServicesResponse($matches)
+    {
+        return response()->json([
+            'message'  => 'More than one active hosting service matched that domain — pass service_id.',
+            'services' => $matches->map(fn ($s) => [
+                'service_id' => $s->id,
+                'product'    => $s->productService?->name,
+                'status'     => $s->status,
+                'expires_at' => $s->expire_date?->toDateString(),
+            ])->values(),
+        ], 422);
+    }
+
+    private function tryPaymentLink(Request $request, string $documentId): ?string
+    {
+        try {
+            $res = app(InvoicePaymentController::class)->checkout($request, $documentId);
+            return $res->getData(true)['redirect_url'] ?? null;
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    public function previewUpgrade(Request $request)
+    {
+        $this->assertKey($request);
+        $tenantId = config('services.mcp_internal.tenant_id');
+
+        $request->validate(['new_product_service_id' => 'required|uuid']);
+
+        $matches = $this->findHostingSubscriptions($request, $tenantId);
+        if ($matches->count() > 1) {
+            return $this->ambiguousServicesResponse($matches);
+        }
+        $sub = $matches->first();
+        abort_unless($sub, 404, 'Hosting service not found.');
+        abort_unless($sub->productService, 422, 'Current product data missing.');
+
+        $new = \App\Models\ProductService::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)->where('is_active', true)
+            ->where('provisioning_type', 'whm_cpanel')
+            ->find($request->new_product_service_id);
+        abort_unless($new, 404, 'Target product not found, inactive, or not a hosting product.');
+
+        $svc = app(\App\Services\Hosting\PlanChangeService::class);
+        $direction = $svc->direction($sub, $new);
+        $charge = $direction === 'upgrade' ? $svc->proratedCharge($sub, $new) : 0.0;
+        $credit = $direction === 'downgrade' ? $svc->proratedCredit($sub, $new) : 0.0;
+
+        $cycleDays = ['monthly' => 30, 'quarterly' => 91, 'half_yearly' => 182, 'yearly' => 365][$sub->productService->billing_cycle ?? 'yearly'] ?? 365;
+        $daysRemaining = $sub->expire_date ? max(0, (int) now()->startOfDay()->diffInDays($sub->expire_date, false)) : $cycleDays;
+
+        $warnings = [];
+        if (!in_array($sub->status, ['active', 'suspended'], true)) {
+            $warnings[] = "Service status is '{$sub->status}', not active.";
+        }
+        if ($new->category !== $sub->productService->category) {
+            $warnings[] = "Target product is in a different category ({$new->category}) than the current plan ({$sub->productService->category}).";
+        }
+        $pendingDocId = $sub->metadata['pending_plan_change']['document_id'] ?? null;
+        if ($pendingDocId) {
+            $pendingDoc = \App\Models\Document::withoutGlobalScopes()->find($pendingDocId);
+            if ($pendingDoc && !in_array($pendingDoc->status, ['paid', 'cancelled'], true)) {
+                $warnings[] = "There is already an upgrade invoice {$pendingDoc->document_number} pending payment for this service.";
+            }
+        }
+        $siblings = \App\Models\ClientSubscription::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)->where('client_id', $sub->client_id)
+            ->where('label', $sub->label)->where('id', '!=', $sub->id)
+            ->whereIn('status', ['active', 'suspended'])
+            ->with('productService')->get();
+        foreach ($siblings as $sib) {
+            $warnings[] = "{$sub->label} has another active service: {$sib->productService?->name} (expires {$sib->expire_date?->toDateString()}).";
+        }
+
+        Log::info('MCP preview_upgrade', [
+            'service_id' => $sub->id, 'from' => $sub->productService->name, 'to' => $new->name,
+            'direction' => $direction, 'amount_due' => $charge,
+        ]);
+
+        return response()->json(['data' => [
+            'service_id'              => $sub->id,
+            'client_id'               => $sub->client_id,
+            'client_name'             => $sub->client?->name,
+            'label'                   => $sub->label,
+            'current_product'         => $sub->productService->name,
+            'current_price_per_year'  => (float) $sub->productService->price,
+            'current_period_start'    => $sub->expire_date ? $sub->expire_date->copy()->subDays($cycleDays)->toDateString() : null,
+            'current_period_end'      => $sub->expire_date?->toDateString(),
+            'new_product'             => $new->name,
+            'new_price_per_year'      => (float) $new->price,
+            'days_remaining'          => $daysRemaining,
+            'amount_due'              => $charge,
+            'credit'                  => $credit,
+            'next_renewal_amount'     => (float) $new->price,
+            'type'                    => $direction,
+            'warnings'                => $warnings,
+        ]]);
+    }
+
+    public function upgradeService(Request $request)
+    {
+        $this->assertKey($request);
+        $tenantId = config('services.mcp_internal.tenant_id');
+
+        $request->validate([
+            'new_product_service_id' => 'required|uuid',
+            'expected_amount'        => 'required|numeric|min:0',
+        ]);
+
+        $matches = $this->findHostingSubscriptions($request, $tenantId);
+        if ($matches->count() > 1) {
+            return $this->ambiguousServicesResponse($matches);
+        }
+        $sub = $matches->first();
+        abort_unless($sub, 404, 'Hosting service not found.');
+        abort_unless($sub->productService, 422, 'Current product data missing.');
+        abort_unless(in_array($sub->status, ['active', 'suspended'], true), 422, "Service status is '{$sub->status}' — cannot upgrade.");
+
+        $new = \App\Models\ProductService::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)->where('is_active', true)
+            ->where('provisioning_type', 'whm_cpanel')
+            ->find($request->new_product_service_id);
+        abort_unless($new, 404, 'Target product not found, inactive, or not a hosting product.');
+        abort_if($new->category !== $sub->productService->category, 422, 'Please choose a plan from the same product category as the current plan.');
+        abort_if($sub->product_service_id === $new->id, 422, 'That is already the current plan.');
+
+        $svc = app(\App\Services\Hosting\PlanChangeService::class);
+        $direction = $svc->direction($sub, $new);
+        abort_if($direction === 'same', 422, 'That is already the current plan.');
+        abort_if($direction === 'downgrade', 422, 'Downgrades are not supported by this tool — please use the admin panel.');
+
+        // Idempotency: a pending upgrade to this SAME product hands back its existing
+        // invoice unchanged; a pending upgrade to a DIFFERENT product is left alone.
+        $pendingDocId = $sub->metadata['pending_plan_change']['document_id'] ?? null;
+        $pendingProductId = $sub->metadata['pending_plan_change']['product_service_id'] ?? null;
+        if ($pendingDocId) {
+            $pendingDoc = \App\Models\Document::withoutGlobalScopes()->find($pendingDocId);
+            if ($pendingDoc && !in_array($pendingDoc->status, ['paid', 'cancelled'], true)) {
+                if ($pendingProductId === $new->id) {
+                    return response()->json([
+                        'data' => [
+                            'invoice_no'   => $pendingDoc->document_number,
+                            'invoice_id'   => $pendingDoc->id,
+                            'amount_due'   => (float) $pendingDoc->total,
+                            'payment_link' => $this->tryPaymentLink($request, $pendingDoc->id),
+                            'status'       => $pendingDoc->status,
+                        ],
+                        'message' => "There is already a pending upgrade invoice ({$pendingDoc->document_number}) for this exact change — returning it unchanged.",
+                    ]);
+                }
+                return response()->json([
+                    'message' => "There is already a different upgrade pending payment for this service (invoice {$pendingDoc->document_number}) — pay or cancel it first.",
+                ], 422);
+            }
+        }
+
+        $charge = $svc->proratedCharge($sub, $new);
+        if (abs($charge - (float) $request->expected_amount) > 0.01) {
+            return response()->json([
+                'message'    => 'The price has changed since preview — nothing was charged. Preview again.',
+                'amount_due' => $charge,
+            ], 422);
+        }
+
+        $document = $svc->createUpgradeInvoice($sub, $new, $charge, $sub->label);
+
+        Log::info('MCP upgrade_service', [
+            'service_id' => $sub->id, 'from' => $sub->productService->name, 'to' => $new->name,
+            'amount' => $charge, 'invoice_no' => $document->document_number,
+        ]);
+
+        return response()->json(['data' => [
+            'invoice_no'   => $document->document_number,
+            'invoice_id'   => $document->id,
+            'amount_due'   => (float) $document->total,
+            'payment_link' => $this->tryPaymentLink($request, $document->id),
+            'status'       => $document->status,
+        ]], 201);
+    }
+
+    /**
+     * Record a bank/cash/mobile-money payment the owner says they already received —
+     * forwards straight into App\Services\OfflinePaymentService::record(), the exact same
+     * method behind the admin "Receive Payments" page (ReceivePaymentsController::store),
+     * so duplicate detection, invoice status recalculation, subscription activation on full
+     * payment and the client receipt email all behave identically either way. This never
+     * touches Pesapal/online payment — that is get_payment_link, a different tool.
+     */
+    public function paymentMethods(Request $request)
+    {
+        $this->assertKey($request);
+        $mcpUser = $this->actingUser();
+
+        return response()->json(['data' => \App\Services\OfflinePaymentService::methodsFor($mcpUser->tenant)]);
+    }
+
+    private function findInvoiceForPayment(Request $request, string $tenantId): ?\App\Models\Document
+    {
+        $query = \App\Models\Document::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)->where('type', 'invoice');
+
+        if ($request->filled('invoice_id')) {
+            return $query->find($request->invoice_id);
+        }
+        if ($request->filled('document_number')) {
+            return $query->where('document_number', $request->document_number)->first();
+        }
+
+        abort(422, 'Provide either invoice_id or document_number.');
+    }
+
+    public function recordPayment(Request $request)
+    {
+        $this->assertKey($request);
+        $mcpUser = $this->actingUser();
+        $tenantId = $mcpUser->tenant_id;
+
+        $data = $request->validate([
+            'amount'           => 'required|numeric|min:0.01|max:999999999',
+            'method'           => 'required|string|max:50',
+            'payment_date'     => 'nullable|date|before_or_equal:today',
+            'reference'        => 'nullable|string|max:255',
+            'notes'            => 'nullable|string|max:1000',
+            'allow_excess'     => 'nullable|boolean',
+            'confirm_different' => 'nullable|boolean',
+            'idempotency_key'  => 'nullable|string|max:100',
+        ]);
+
+        $doc = $this->findInvoiceForPayment($request, $tenantId);
+        abort_unless($doc, 404, 'Invoice not found.');
+
+        try {
+            $r = app(\App\Services\OfflinePaymentService::class)->record($mcpUser, [$doc->id], (float) $data['amount'], [
+                'method'           => $data['method'],
+                'payment_date'     => $data['payment_date'] ?? now()->toDateString(),
+                'reference'        => $data['reference'] ?? null,
+                'notes'            => $data['notes'] ?? null,
+                'send_receipt'     => true,
+                'allow_excess'     => $data['allow_excess'] ?? false,
+                'confirm_different' => $data['confirm_different'] ?? false,
+                'idempotency_key'  => $data['idempotency_key'] ?? null,
+            ]);
+        } catch (\App\Services\OfflinePaymentException $e) {
+            return response()->json(['message' => $e->getMessage(), 'code' => $e->errorCode] + $e->extra, $e->status);
+        }
+
+        Log::info('MCP record_payment', [
+            'invoice_id' => $doc->id, 'document_number' => $doc->document_number,
+            'amount' => $data['amount'], 'method' => $data['method'],
+        ]);
+
+        return response()->json([
+            'message'       => 'Payment recorded.',
+            'invoices'      => $r['invoices'],
+            'excess_credit' => $r['excess_credit'],
+            'payment_ids'   => collect($r['payments'])->pluck('id')->all(),
+        ], ($r['replayed'] ?? false) ? 200 : 201);
+    }
+
+    /**
+     * Edit one line of an unpaid invoice -- same totals math as the admin "Edit Invoice"
+     * screen (App\Services\DocumentTotalsService, extracted from DocumentController::update
+     * so the two can never compute a different total for the same items). Only draft/sent/
+     * overdue invoices with zero payments recorded may be touched this way; anything with
+     * money against it (partial/paid), cancelled, or refunded is refused outright.
+     */
+    private function findEditableInvoice(Request $request, string $tenantId): \App\Models\Document
+    {
+        $query = \App\Models\Document::withoutGlobalScopes()->where('tenant_id', $tenantId)->where('type', 'invoice');
+        $doc = $request->filled('invoice_id') ? $query->find($request->invoice_id)
+            : ($request->filled('invoice_no') ? $query->where('document_number', $request->invoice_no)->first() : null);
+        abort_unless($doc, 404, 'Invoice not found.');
+        abort_unless(in_array($doc->status, ['draft', 'sent', 'overdue'], true), 422,
+            "Invoice status is '{$doc->status}' — only draft, sent, or overdue invoices can be edited this way.");
+        abort_if((float) $doc->payments()->sum('amount') > 0, 422,
+            'This invoice already has payment(s) recorded — it cannot be edited this way.');
+
+        return $doc;
+    }
+
+    /** @param \Illuminate\Support\Collection<int, array> $items */
+    private function resolveInvoiceItemIndex($items, Request $request): int
+    {
+        if ($request->filled('item_index')) {
+            $idx = (int) $request->item_index;
+            abort_unless($idx >= 0 && $idx < $items->count(), 422, 'item_index out of range.');
+
+            return $idx;
+        }
+        abort_unless($request->filled('item_description_contains'), 422, 'Provide either item_index or item_description_contains.');
+        $needle = mb_strtolower((string) $request->item_description_contains);
+        $matches = $items->filter(fn ($i) => str_contains(mb_strtolower((string) $i['description']), $needle))->keys();
+        abort_if($matches->isEmpty(), 404, 'No invoice line matched that description.');
+        abort_if($matches->count() > 1, 422, 'More than one invoice line matched that description — use item_index instead.');
+
+        return $matches->first();
+    }
+
+    /**
+     * The one subscription (if exactly one) this invoice line represents. Tries an exact
+     * product_service_id match first (safe when nothing has moved since the invoice was
+     * raised); falls back to the domain parsed from a " — domain" description suffix,
+     * scoped to the same client and the old product's category -- needed whenever the
+     * subscription has already moved off that product by the time this runs (e.g. a
+     * bandwidth pay-later upgrade already switched it before this invoice gets edited).
+     */
+    private function findLinkedSubscription(\App\Models\Document $doc, array $item): ?\App\Models\ClientSubscription
+    {
+        if (empty($item['product_service_id'])) {
+            return null;
+        }
+
+        $byProduct = \App\Models\ClientSubscription::withoutGlobalScopes()
+            ->where('tenant_id', $doc->tenant_id)->where('client_id', $doc->client_id)
+            ->where('product_service_id', $item['product_service_id'])
+            ->get();
+        if ($byProduct->count() === 1) {
+            return $byProduct->first();
+        }
+        if ($byProduct->count() > 1) {
+            return null; // genuinely ambiguous -- don't guess
+        }
+
+        if (!preg_match('/\s—\s(\S+\.\S+)\s*$/u', (string) $item['description'], $m)) {
+            return null;
+        }
+        $oldProduct = \App\Models\ProductService::withoutGlobalScopes()->find($item['product_service_id']);
+        $byDomain = \App\Models\ClientSubscription::withoutGlobalScopes()
+            ->where('tenant_id', $doc->tenant_id)->where('client_id', $doc->client_id)
+            ->where('label', $m[1])
+            ->whereIn('status', ['active', 'suspended'])
+            ->when($oldProduct, fn ($q) => $q->whereHas('productService', fn ($q2) => $q2->withoutGlobalScopes()->where('category', $oldProduct->category)))
+            ->get();
+
+        return $byDomain->count() === 1 ? $byDomain->first() : null;
+    }
+
+    /** @return array{0: array, 1: array, 2: array, 3: string[], 4: ?\App\Models\ClientSubscription} [items, old_item, new_item, warnings, linked_sub] */
+    private function buildUpdatedInvoiceItems(\App\Models\Document $doc, array $items, int $idx, Request $request, string $tenantId): array
+    {
+        $warnings = [];
+        $old = $items[$idx];
+        $new = $old;
+        $linkedSub = $this->findLinkedSubscription($doc, $old);
+
+        $newProduct = null;
+        if ($request->filled('new_product_service_id')) {
+            $newProduct = \App\Models\ProductService::withoutGlobalScopes()
+                ->where('tenant_id', $tenantId)->where('is_active', true)->find($request->new_product_service_id);
+            abort_unless($newProduct, 404, 'Target product not found or inactive.');
+            $new['product_service_id'] = $newProduct->id;
+            $new['tax_percent'] = $newProduct->tax_percent ?? $new['tax_percent'];
+        }
+
+        if ($request->filled('new_description')) {
+            $new['description'] = $request->new_description;
+        } elseif ($newProduct) {
+            // Preserve a trailing " — domain"-style suffix from the old description, if any.
+            $suffix = preg_match('/\s—\s(.+)$/u', (string) $old['description'], $m) ? " — {$m[1]}" : '';
+            $new['description'] = $newProduct->name . $suffix;
+        }
+
+        if ($request->filled('new_price')) {
+            $new['price'] = (float) $request->new_price;
+            if ($newProduct && abs($new['price'] - (float) $newProduct->price) > 0.01) {
+                $warnings[] = "new_price ({$new['price']}) differs from {$newProduct->name}'s catalog price (" . (float) $newProduct->price . ').';
+            }
+        } elseif ($newProduct) {
+            $new['price'] = (float) $newProduct->price;
+        }
+
+        if ($request->filled('new_service_from')) {
+            $new['service_from'] = $request->new_service_from;
+        }
+        if ($request->filled('new_service_to')) {
+            $new['service_to'] = $request->new_service_to;
+        }
+        if (!empty($new['service_from']) && !empty($new['service_to']) && $new['service_to'] <= $new['service_from']) {
+            abort(422, 'new_service_to must be after new_service_from.');
+        }
+
+        if (!$linkedSub) {
+            $warnings[] = 'Could not uniquely identify one linked service/subscription for this line — only the invoice line would change, no renewal period.';
+        } elseif (!empty($old['product_service_id']) && $linkedSub->product_service_id !== $old['product_service_id']) {
+            $warnings[] = "The linked service's current product no longer matches this invoice line's product — check before proceeding.";
+        } elseif ($linkedSub && !in_array($linkedSub->status, ['active', 'suspended'], true)) {
+            $warnings[] = "The linked service is '{$linkedSub->status}', not active.";
+        }
+
+        if ($linkedSub && !empty($new['service_from']) && !empty($new['service_to'])) {
+            $linkedCategory = $linkedSub->productService?->category;
+            $overlap = \App\Models\ClientSubscription::withoutGlobalScopes()
+                ->where('tenant_id', $tenantId)->where('client_id', $doc->client_id)
+                ->where('label', $linkedSub->label)->where('id', '!=', $linkedSub->id)
+                ->whereIn('status', ['active', 'suspended'])
+                // Same category only -- a domain registration's own renewal date sharing
+                // this label is not a hosting-term overlap and would otherwise false-positive.
+                ->when($linkedCategory, fn ($q) => $q->whereHas('productService', fn ($q2) => $q2->withoutGlobalScopes()->where('category', $linkedCategory)))
+                ->get()
+                ->filter(fn ($s) => $s->expire_date
+                    && $s->expire_date->toDateString() >= $new['service_from']
+                    && $s->expire_date->toDateString() <= $new['service_to']);
+            foreach ($overlap as $o) {
+                $warnings[] = "{$linkedSub->label} has another service (expires {$o->expire_date->toDateString()}) whose term falls inside the new period — check for a double charge.";
+            }
+        }
+
+        $items[$idx] = $new;
+
+        return [$items, $old, $new, $warnings, $linkedSub];
+    }
+
+    private function invoiceItemsArray(\App\Models\Document $doc): array
+    {
+        return $doc->items()->orderBy('id')->get()
+            ->map(fn ($i) => $i->only([
+                'product_service_id', 'item_type', 'description', 'quantity', 'price',
+                'discount_type', 'discount_value', 'tax_percent', 'unit', 'service_from', 'service_to',
+            ]))->values()->all();
+    }
+
+    public function previewInvoiceUpdate(Request $request)
+    {
+        $this->assertKey($request);
+        $tenantId = config('services.mcp_internal.tenant_id');
+
+        $request->validate([
+            'item_index'               => 'nullable|integer|min:0',
+            'item_description_contains' => 'nullable|string|max:255',
+            'new_product_service_id'   => 'nullable|uuid',
+            'new_description'          => 'nullable|string|max:500',
+            'new_price'                => 'nullable|numeric|min:0',
+            'new_service_from'         => 'nullable|date',
+            'new_service_to'           => 'nullable|date',
+        ]);
+
+        $doc = $this->findEditableInvoice($request, $tenantId);
+        $items = $this->invoiceItemsArray($doc);
+        $idx = $this->resolveInvoiceItemIndex(collect($items), $request);
+        [$newItems, $old, , $warnings, $linkedSub] = $this->buildUpdatedInvoiceItems($doc, $items, $idx, $request, $tenantId);
+
+        $totals = app(\App\Services\DocumentTotalsService::class)->recalculate($newItems);
+
+        Log::info('MCP preview_invoice_update', ['invoice_no' => $doc->document_number, 'item_index' => $idx]);
+
+        return response()->json(['data' => [
+            'invoice_no'        => $doc->document_number,
+            'old_item'          => $old,
+            'new_item'          => $totals['items'][$idx],
+            'subtotal'          => $totals['subtotal'],
+            'discount_amount'   => $totals['discount_amount'],
+            'tax_amount'        => $totals['tax_amount'],
+            'total'             => $totals['total'],
+            'balance'           => $totals['total'],
+            'linked_service_id' => $linkedSub?->id,
+            'warnings'          => $warnings,
+        ]]);
+    }
+
+    public function updateInvoiceItem(Request $request)
+    {
+        $this->assertKey($request);
+        $tenantId = config('services.mcp_internal.tenant_id');
+
+        $request->validate([
+            'expected_total'           => 'required|numeric|min:0',
+            'item_index'               => 'nullable|integer|min:0',
+            'item_description_contains' => 'nullable|string|max:255',
+            'new_product_service_id'   => 'nullable|uuid',
+            'new_description'          => 'nullable|string|max:500',
+            'new_price'                => 'nullable|numeric|min:0',
+            'new_service_from'         => 'nullable|date',
+            'new_service_to'           => 'nullable|date',
+        ]);
+
+        $doc = $this->findEditableInvoice($request, $tenantId);
+        $itemModels = $doc->items()->orderBy('id')->get();
+        $items = $itemModels->map(fn ($i) => $i->only([
+            'product_service_id', 'item_type', 'description', 'quantity', 'price',
+            'discount_type', 'discount_value', 'tax_percent', 'unit', 'service_from', 'service_to',
+        ]))->values()->all();
+
+        $idx = $this->resolveInvoiceItemIndex(collect($items), $request);
+        [$newItems, $old, $new, , $linkedSub] = $this->buildUpdatedInvoiceItems($doc, $items, $idx, $request, $tenantId);
+
+        $totals = app(\App\Services\DocumentTotalsService::class)->recalculate($newItems);
+
+        if (abs($totals['total'] - (float) $request->expected_total) > 0.01) {
+            return response()->json([
+                'message' => 'The total has changed since preview — nothing was written. Preview again.',
+                'total'   => $totals['total'],
+            ], 422);
+        }
+
+        $targetItemModel = $itemModels[$idx];
+        $totalsService = app(\App\Services\DocumentTotalsService::class);
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($doc, $targetItemModel, $totals, $idx, $old, $new, $linkedSub, $totalsService) {
+            $newStatus = $totalsService->statusAfterTotalsChange($doc, $totals['total']);
+            $auditLine = sprintf(
+                '[MCP edit %s] Line "%s" (%s) -> "%s" (%s) by Claude (MCP).',
+                now()->toDateTimeString(), $old['description'], number_format((float) $old['price'], 2),
+                $totals['items'][$idx]['description'], number_format((float) $totals['items'][$idx]['price'], 2),
+            );
+            $doc->update([
+                'subtotal'        => $totals['subtotal'],
+                'discount_amount' => $totals['discount_amount'],
+                'tax_amount'      => $totals['tax_amount'],
+                'total'           => $totals['total'],
+                'status'          => $newStatus,
+                'notes'           => trim(($doc->notes ? $doc->notes . "\n" : '') . $auditLine),
+            ]);
+
+            $targetItemModel->update(collect($totals['items'][$idx])->only([
+                'product_service_id', 'item_type', 'description', 'quantity', 'price',
+                'discount_type', 'discount_value', 'tax_percent', 'tax_amount', 'total', 'unit', 'service_from', 'service_to',
+            ])->all());
+
+            // Never touch the live cPanel package/server here -- only the billing record
+            // (product + renewal period) so a future renewal bills correctly.
+            if ($linkedSub) {
+                $subUpdate = [];
+                if (!empty($new['product_service_id']) && $new['product_service_id'] !== $linkedSub->product_service_id) {
+                    $subUpdate['product_service_id'] = $new['product_service_id'];
+                    $subUpdate['recurring_amount'] = null;
+                }
+                if (!empty($new['service_to'])) {
+                    $subUpdate['expire_date'] = $new['service_to'];
+                }
+                if ($subUpdate) {
+                    $linkedSub->update($subUpdate);
+                }
+            }
+        });
+
+        Log::info('MCP update_invoice_item', [
+            'invoice_no' => $doc->document_number, 'item_index' => $idx,
+            'old' => ['description' => $old['description'], 'price' => $old['price']],
+            'new' => ['description' => $totals['items'][$idx]['description'], 'price' => $totals['items'][$idx]['price']],
+            'linked_service_id' => $linkedSub?->id,
+        ]);
+
+        $doc->refresh();
+
+        return response()->json(['data' => [
+            'invoice_no' => $doc->document_number,
+            'items'      => $doc->items()->orderBy('id')->get(['description', 'quantity', 'price', 'total', 'service_from', 'service_to'])->values(),
+            'subtotal'   => (float) $doc->subtotal,
+            'total'      => (float) $doc->total,
+            'balance'    => (float) $doc->total - (float) $doc->payments()->sum('amount'),
+            'status'     => $doc->status,
+        ]]);
+    }
+
+    /**
+     * Tenant-scoped Document lookup for the invoice-action tools below —
+     * same ownership check getPaymentLink() already does, so a document_id
+     * from another tenant 404s instead of being acted on.
+     */
+    private function findMcpDocument(string $documentId): \App\Models\Document
+    {
+        $tenantId = config('services.mcp_internal.tenant_id');
+        $doc = \App\Models\Document::withoutGlobalScopes()->find($documentId);
+        abort_unless($doc && $doc->tenant_id === $tenantId, 404, 'Document not found.');
+
+        return $doc;
+    }
+
+    /*
+     * Invoice-detail-page actions ("Document Details" card) — each forwards
+     * to the exact same DocumentController/RefundController/FollowupController
+     * method staff use on that page, impersonated as the fixed MCP staff
+     * user, so behaviour (validation, status guards, notifications) never
+     * drifts from what staff get in the admin UI.
+     */
+
+    /** Download the invoice PDF — same bytes as the "Download PDF" button. */
+    public function downloadInvoicePdf(Request $request, string $documentId)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        return app(DocumentController::class)->downloadPdf($this->findMcpDocument($documentId));
+    }
+
+    /** Resend the invoice by email — "Send Email" on the invoice detail page. */
+    public function sendInvoice(Request $request, string $documentId)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        return app(DocumentController::class)->send($request, $this->findMcpDocument($documentId));
+    }
+
+    /** Resend the invoice via the WhatsApp template (Pay Now button / PDF attach). */
+    public function sendInvoiceWhatsApp(Request $request, string $documentId)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        return app(DocumentController::class)->sendWhatsApp($request, $this->findMcpDocument($documentId));
+    }
+
+    /** Bulk "remind unpaid" nudge — one notification per client, grouping their unpaid invoices. */
+    public function remindUnpaidInvoices(Request $request)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        return app(DocumentController::class)->remindUnpaid($request);
+    }
+
+    /** Submit a draft document for approval. */
+    public function submitInvoiceForApproval(Request $request, string $documentId)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        return app(DocumentController::class)->submitForApproval($this->findMcpDocument($documentId));
+    }
+
+    /** Approve a document pending approval (optionally sending it to the client — default on). */
+    public function approveInvoice(Request $request, string $documentId)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        return app(DocumentController::class)->approve($request, $this->findMcpDocument($documentId));
+    }
+
+    /** Reject a document pending approval, returning it to draft. */
+    public function rejectInvoice(Request $request, string $documentId)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        return app(DocumentController::class)->reject($request, $this->findMcpDocument($documentId));
+    }
+
+    /** Return a sent/pending invoice (with zero payments) back to draft. */
+    public function returnInvoiceToDraft(Request $request, string $documentId)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        return app(DocumentController::class)->returnToDraft($this->findMcpDocument($documentId));
+    }
+
+    /** Cancel an invoice (not yet fully paid). */
+    public function cancelInvoice(Request $request, string $documentId)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        return app(DocumentController::class)->cancel($this->findMcpDocument($documentId));
+    }
+
+    /** Restore a cancelled invoice back to sent/overdue. */
+    public function uncancelInvoice(Request $request, string $documentId)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        return app(DocumentController::class)->uncancel($this->findMcpDocument($documentId));
+    }
+
+    /** Delete a draft/rejected/cancelled document with no payments recorded. */
+    public function destroyInvoice(Request $request, string $documentId)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        return app(DocumentController::class)->destroy($this->findMcpDocument($documentId));
+    }
+
+    /** Convert a quotation/proforma into the next document type (target_type=proforma|invoice). */
+    public function convertInvoice(Request $request, string $documentId)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        return app(DocumentController::class)->convert($request, $this->findMcpDocument($documentId));
+    }
+
+    /** Change the due date of an unpaid invoice. */
+    public function updateInvoiceDueDate(Request $request, string $documentId)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        return app(DocumentController::class)->updateDueDate($request, $this->findMcpDocument($documentId));
+    }
+
+    /** Merge two or more of the same client's unpaid invoices into one. */
+    public function mergeInvoices(Request $request)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        return app(DocumentController::class)->merge($request);
+    }
+
+    /** Record a refund against a paid/partially-paid invoice. */
+    public function refundInvoice(\App\Http\Requests\StoreRefundRequest $request, string $documentId)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        return app(RefundController::class)->store($request, $this->findMcpDocument($documentId));
+    }
+
+    /** Admin sign-off that an unpaid invoice is legitimately owed — required before assignInvoiceToStaff(). */
+    public function approveInvoiceForCollection(Request $request, string $documentId)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        return app(DocumentController::class)->approveForCollection($request, $this->findMcpDocument($documentId));
+    }
+
+    /** Bulk "approve for collection" over many invoices at once. */
+    public function bulkApproveInvoicesForCollection(Request $request)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        return app(DocumentController::class)->bulkApproveForCollection($request);
+    }
+
+    /** Assign an (already collection-approved) invoice to a staff member for follow-up. */
+    public function assignInvoiceToStaff(Request $request)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        return app(FollowupController::class)->store($request);
     }
 }

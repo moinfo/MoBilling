@@ -142,6 +142,12 @@ Route::post('/webhooks/mosms/delivery-status', [\App\Http\Controllers\MosmsDeliv
 Route::get('/whatsapp/webhook', [\App\Http\Controllers\WhatsappWebhookController::class, 'verify']);
 Route::post('/whatsapp/webhook', [\App\Http\Controllers\WhatsappWebhookController::class, 'receive']);
 
+// Google OAuth callback (public, no auth -- Google redirects the plain browser here; the
+// `state` query param it echoes back is a one-time, 10-minute cache token issued by
+// GoogleAccountController::redirect(), which is what actually proves this request follows
+// a real admin-initiated consent flow for a specific tenant/user).
+Route::get('/google-accounts/callback', [\App\Http\Controllers\GoogleAccountController::class, 'callback']);
+
 // Public invoice payment (no auth required)
 Route::get('/pay/{document}', [InvoicePaymentController::class, 'show']);
 Route::post('/pay/{document}/checkout', [InvoicePaymentController::class, 'checkout']);
@@ -603,6 +609,14 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'tenant'])->group(function ()
         Route::post('/users/{user}/impersonate', [UserController::class, 'impersonate']);
     });
 
+    // Google Contacts sync — connect/disconnect a staff member's Gmail account
+    Route::middleware('permission:settings.users')->group(function () {
+        Route::get('/settings/google-accounts', [\App\Http\Controllers\GoogleAccountController::class, 'index']);
+        Route::get('/settings/google-accounts/redirect', [\App\Http\Controllers\GoogleAccountController::class, 'redirect']);
+        Route::put('/settings/google-accounts/{googleAccount}', [\App\Http\Controllers\GoogleAccountController::class, 'update']);
+        Route::delete('/settings/google-accounts/{googleAccount}', [\App\Http\Controllers\GoogleAccountController::class, 'destroy']);
+    });
+
     // Active Sessions (staff + client portal logins — visibility into who's
     // still logged in, since Sanctum tokens never expire on their own)
     Route::middleware('permission:settings.users')->group(function () {
@@ -748,9 +762,13 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'tenant'])->group(function ()
     Route::middleware('permission:whatsapp_contacts.messages')->get('/whatsapp-contacts/{whatsappContact}/messages', [\App\Http\Controllers\WhatsappContactController::class, 'messages']);
     Route::middleware('permission:whatsapp_contacts.messages')->get('/whatsapp-messages/{whatsappMessage}/media', [\App\Http\Controllers\WhatsappContactController::class, 'media']);
     Route::middleware('permission:whatsapp_contacts.log')->get('/whatsapp-followup-calendar', [\App\Http\Controllers\WhatsappFollowupController::class, 'calendar']);
+    Route::middleware('permission:whatsapp_contacts.log')->get('/whatsapp-followup-log', [\App\Http\Controllers\WhatsappFollowupController::class, 'log']);
     Route::middleware('permission:whatsapp_contacts.log')->get('/whatsapp-call-queue', [\App\Http\Controllers\WhatsappFollowupController::class, 'callQueue']);
     Route::middleware('permission:whatsapp_contacts.log')->get('/whatsapp-contacts/{whatsappContact}/followups', [\App\Http\Controllers\WhatsappFollowupController::class, 'index']);
     Route::middleware('permission:whatsapp_contacts.log')->post('/whatsapp-contacts/{whatsappContact}/followups', [\App\Http\Controllers\WhatsappFollowupController::class, 'store']);
+    Route::middleware('permission:whatsapp_contacts.log')->put('/whatsapp-contacts/{whatsappContact}/followups/{followup}', [\App\Http\Controllers\WhatsappFollowupController::class, 'update']);
+    Route::middleware('permission:whatsapp_contacts.log')->post('/whatsapp-contacts/{whatsappContact}/opt-out', [\App\Http\Controllers\WhatsappFollowupController::class, 'optOut']);
+    Route::middleware('permission:whatsapp_contacts.log')->post('/whatsapp-contacts/{whatsappContact}/opt-in', [\App\Http\Controllers\WhatsappFollowupController::class, 'optIn']);
     Route::middleware('permission:whatsapp_contacts.log')->delete('/whatsapp-contacts/{whatsappContact}/followups/{followup}', [\App\Http\Controllers\WhatsappFollowupController::class, 'destroy']);
 
     // ── Hosting (WHM/cPanel provisioning) ────────────────────────────────────
@@ -1013,6 +1031,8 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'tenant'])->group(function ()
     });
     Route::middleware('permission:site_health.manage')->group(function () {
         Route::post('/site-health/{hostingAccountHealth}/notify-client', [\App\Http\Controllers\SiteHealthController::class, 'notifyClient']);
+        Route::post('/site-health/{hostingAccountHealth}/acknowledge',   [\App\Http\Controllers\SiteHealthController::class, 'acknowledge']);
+        Route::post('/site-health/{hostingAccountHealth}/unacknowledge', [\App\Http\Controllers\SiteHealthController::class, 'unacknowledge']);
         Route::post('/domain-reviews/{domainReview}/ok',    [\App\Http\Controllers\DomainReviewController::class, 'markOk']);
         Route::post('/domain-reviews/{domainReview}/flag',  [\App\Http\Controllers\DomainReviewController::class, 'flag']);
     });
@@ -1492,6 +1512,34 @@ Route::prefix('mcp-internal')->group(function () {
         Route::post('/{id}/followups', [McpInternalController::class, 'storeFollowup']);
         Route::delete('/{id}/followups/{followupId}', [McpInternalController::class, 'destroyFollowup']);
     });
+
+    Route::post('/hosting/preview-upgrade', [McpInternalController::class, 'previewUpgrade']);
+    Route::post('/hosting/upgrade', [McpInternalController::class, 'upgradeService']);
+    Route::get('/payments/methods', [McpInternalController::class, 'paymentMethods']);
+    Route::post('/payments/record', [McpInternalController::class, 'recordPayment']);
+    Route::post('/invoices/preview-update', [McpInternalController::class, 'previewInvoiceUpdate']);
+    Route::post('/invoices/update-item', [McpInternalController::class, 'updateInvoiceItem']);
+
+    // Invoice-detail-page actions ("Document Details" card) — each forwards
+    // to the exact same staff controller/method used on that page.
+    Route::post('/invoices/merge', [McpInternalController::class, 'mergeInvoices']);
+    Route::post('/invoices/remind-unpaid', [McpInternalController::class, 'remindUnpaidInvoices']);
+    Route::post('/invoices/bulk-approve-collection', [McpInternalController::class, 'bulkApproveInvoicesForCollection']);
+    Route::post('/invoices/assign-to-staff', [McpInternalController::class, 'assignInvoiceToStaff']);
+    Route::get('/invoices/{documentId}/pdf', [McpInternalController::class, 'downloadInvoicePdf']);
+    Route::post('/invoices/{documentId}/send', [McpInternalController::class, 'sendInvoice']);
+    Route::post('/invoices/{documentId}/send-whatsapp', [McpInternalController::class, 'sendInvoiceWhatsApp']);
+    Route::post('/invoices/{documentId}/submit-for-approval', [McpInternalController::class, 'submitInvoiceForApproval']);
+    Route::post('/invoices/{documentId}/approve', [McpInternalController::class, 'approveInvoice']);
+    Route::post('/invoices/{documentId}/reject', [McpInternalController::class, 'rejectInvoice']);
+    Route::post('/invoices/{documentId}/return-to-draft', [McpInternalController::class, 'returnInvoiceToDraft']);
+    Route::post('/invoices/{documentId}/cancel', [McpInternalController::class, 'cancelInvoice']);
+    Route::post('/invoices/{documentId}/uncancel', [McpInternalController::class, 'uncancelInvoice']);
+    Route::delete('/invoices/{documentId}', [McpInternalController::class, 'destroyInvoice']);
+    Route::post('/invoices/{documentId}/convert', [McpInternalController::class, 'convertInvoice']);
+    Route::post('/invoices/{documentId}/due-date', [McpInternalController::class, 'updateInvoiceDueDate']);
+    Route::post('/invoices/{documentId}/refund', [McpInternalController::class, 'refundInvoice']);
+    Route::post('/invoices/{documentId}/approve-collection', [McpInternalController::class, 'approveInvoiceForCollection']);
 
     Route::prefix('whatsapp-campaigns')->group(function () {
         Route::get('/', [McpInternalController::class, 'listCampaigns']);

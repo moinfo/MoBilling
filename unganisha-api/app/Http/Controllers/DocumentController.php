@@ -839,9 +839,16 @@ class DocumentController extends Controller
         // Notify client about cancellation via email/SMS. Skipped when payments
         // were already received: the notification says "No payment is required",
         // which would mislead a client who has paid part of it.
+        // The cancellation itself already happened above — a delivery failure
+        // (bounced email, SMTP outage) must not turn an otherwise-successful
+        // cancel into a 500, same as send()/approve() already guard against.
         $document->load('client');
         if ($document->client && $paid <= 0) {
-            $document->client->notify(new \App\Notifications\InvoiceCancelledNotification($document));
+            try {
+                $document->client->notify(new \App\Notifications\InvoiceCancelledNotification($document));
+            } catch (\Throwable $e) {
+                Log::error('Invoice cancellation notification failed', ['document_id' => $document->id, 'exception' => $e]);
+            }
         }
 
         return response()->json([
