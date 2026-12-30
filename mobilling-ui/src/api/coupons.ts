@@ -7,6 +7,7 @@ export interface Coupon {
   type: 'percent' | 'fixed';
   value: number;
   applies_to: 'all' | 'product';
+  applies_to_domains: boolean;
   max_uses: number | null;
   max_uses_per_client?: number | null;
   uses: number;
@@ -27,6 +28,7 @@ export interface CouponFormData {
   type: 'percent' | 'fixed';
   value: number;
   applies_to: 'all' | 'product';
+  applies_to_domains: boolean;
   max_uses?: number | null;
   max_uses_per_client?: number | null;
   min_order?: number | null;

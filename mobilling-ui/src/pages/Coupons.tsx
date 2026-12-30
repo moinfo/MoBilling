@@ -15,7 +15,7 @@ import {
 import { getProductServices } from '../api/productServices';
 
 const emptyForm: CouponFormData = {
-  code: '', description: '', type: 'percent', value: 0, applies_to: 'all',
+  code: '', description: '', type: 'percent', value: 0, applies_to: 'all', applies_to_domains: false,
   max_uses: null, max_uses_per_client: null, min_order: null, starts_at: null, expires_at: null,
   recurring: false, is_active: true, product_service_ids: [],
 };
@@ -57,7 +57,8 @@ export default function Coupons() {
     setEditing(c);
     form.setValues({
       code: c.code, description: c.description ?? '', type: c.type, value: Number(c.value),
-      applies_to: c.applies_to, max_uses: c.max_uses, max_uses_per_client: c.max_uses_per_client ?? null, min_order: c.min_order,
+      applies_to: c.applies_to, applies_to_domains: c.applies_to_domains,
+      max_uses: c.max_uses, max_uses_per_client: c.max_uses_per_client ?? null, min_order: c.min_order,
       starts_at: c.starts_at, expires_at: c.expires_at, recurring: c.recurring,
       is_active: c.is_active, product_service_ids: c.product_service_ids ?? [],
     });
@@ -130,11 +131,14 @@ export default function Coupons() {
                 <Table.Td><Text fw={600}>{c.code}</Text></Table.Td>
                 <Table.Td>{c.type === 'percent' ? `${Number(c.value)}%` : Number(c.value).toLocaleString(undefined, { minimumFractionDigits: 2 })}</Table.Td>
                 <Table.Td>
-                  {c.applies_to === 'all' ? <Text size="sm">All products</Text> : (
-                    c.products.length ? (
-                      <Group gap={4}>{c.products.map((p) => <Badge key={p.id} variant="light" size="sm">{p.name}</Badge>)}</Group>
-                    ) : <Text c="dimmed" size="sm">— none linked —</Text>
-                  )}
+                  <Group gap={4}>
+                    {c.applies_to === 'all' ? <Text size="sm">All products</Text> : (
+                      c.products.length ? (
+                        c.products.map((p) => <Badge key={p.id} variant="light" size="sm">{p.name}</Badge>)
+                      ) : <Text c="dimmed" size="sm">— none linked —</Text>
+                    )}
+                    {c.applies_to_domains && <Badge color="grape" variant="light" size="sm">+ Domain registration</Badge>}
+                  </Group>
                 </Table.Td>
                 <Table.Td>{usesLabel(c)}</Table.Td>
                 <Table.Td>{c.expires_at ? new Date(c.expires_at).toLocaleDateString() : <Text c="dimmed" size="sm">—</Text>}</Table.Td>
@@ -199,6 +203,11 @@ export default function Coupons() {
               <Switch label="Recurring (discount renewals too)" {...form.getInputProps('recurring', { type: 'checkbox' })} />
               <Switch label="Active" {...form.getInputProps('is_active', { type: 'checkbox' })} />
             </Group>
+            <Switch
+              label="Also applies to domain registration/transfer"
+              description="Domain pricing already has thin margins (close to the registry's own cost) — only enable this if the discount is meant to cut into that, not just the hosting/email products above."
+              {...form.getInputProps('applies_to_domains', { type: 'checkbox' })}
+            />
             <Group justify="flex-end" mt="sm">
               <Button variant="default" onClick={() => { setModalOpen(false); setEditing(null); }}>Cancel</Button>
               <Button type="submit" loading={saveMutation.isPending}>{editing ? 'Save' : 'Create'}</Button>
