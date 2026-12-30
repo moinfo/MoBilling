@@ -94,20 +94,42 @@ class McpInternalController extends Controller
         $mode     = $request->input('domain_mode', 'existing');
         $label    = strtolower(trim((string) $request->input('label', '')));
 
-        // PortalOrderController::store() has no Name.com driver — it only
-        // knows how to check/register via the FRED EPP registrar. Any
-        // register/transfer for a Name.com-managed TLD (e.g. .com on this
-        // tenant) must be handled here instead of forwarded as-is.
+        // PortalOrderController::store() always adds TWO line items once
+        // domain_mode is register/transfer and a DomainTld price resolves:
+        // the product's own catalog price, AND the domain-registration
+        // price. That is correct for a real hosting product bundled with a
+        // domain (two genuinely different charges) — but for a standalone
+        // domain-registration product (e.g. "Domain Registration .TZ" or
+        // "...COM"), the product IS the domain, so its catalog price on top
+        // of the domain-registration line double-charges the exact same
+        // thing (confirmed: INV-2026-1098 billed 20,000 for the "Domain
+        // Registration TZ" product line + 18,750 for the registration
+        // itself, for one single .co.tz registration). It also has no
+        // Name.com driver, so a Name.com-managed TLD (e.g. .com here) must
+        // be handled separately regardless of product type.
         if (in_array($mode, ['register', 'transfer'], true) && $label !== '' && str_contains($label, '.')) {
             $tld     = strtolower(explode('.', $label, 2)[1]);
             $pricing = \App\Models\DomainTld::priceFor($tenantId, $tld);
 
-            if ($pricing && $pricing->registrar === 'namecom') {
+            if ($pricing) {
                 $product = \App\Models\ProductService::withoutGlobalScopes()
                     ->where('tenant_id', $tenantId)->where('is_active', true)->whereNull('deleted_at')
                     ->find($request->input('product_service_id'));
 
                 if ($product && $product->provisioning_type === 'whm_cpanel') {
+                    if ($pricing->registrar !== 'namecom') {
+                        // Hosting bundled with a FRED-manageable domain: the
+                        // normal two-line bundle (hosting price + domain
+                        // price) is correct here — forward unchanged.
+                        $response = app(PortalOrderController::class)->store($request);
+                        $payload  = $response->getData(true);
+                        if ($response->getStatusCode() < 300 && is_array($payload)) {
+                            return $this->withInvoiceLinks($payload, $response->getStatusCode());
+                        }
+
+                        return $response;
+                    }
+
                     // Bundled hosting + Name.com domain: place the hosting order
                     // without attempting to bundle/charge the domain (so
                     // free_domain never waives it, and it's never mis-registered
@@ -126,11 +148,13 @@ class McpInternalController extends Controller
                     return $response;
                 }
 
-                // Standalone domain-registration product (e.g. "Domain
-                // Registration .COM") — handled entirely here, mirroring
-                // DomainController::order() (Domain + sent invoice, no
-                // subscription; real registration deferred to invoice payment).
-                return $this->createNameComDomainOrder($request, $tenantId, $mcpUser, $pricing, $label, $tld);
+                // Standalone domain-registration product (any registrar --
+                // e.g. "Domain Registration .TZ" or "...COM") — handled
+                // entirely here, mirroring DomainController::order() (Domain
+                // + sent invoice with ONE registration-price line, no
+                // subscription, no product-catalog-price line; real
+                // registration deferred to invoice payment).
+                return $this->createDomainOnlyOrder($request, $tenantId, $mcpUser, $pricing, $label, $tld);
             }
         }
 
@@ -184,14 +208,19 @@ class McpInternalController extends Controller
     }
 
     /**
-     * Name.com-managed domain order (e.g. .com on this tenant) placed via
-     * create_order for a standalone domain-registration product. Mirrors
-     * DomainController::order() exactly — Domain (pending) + invoice (sent),
-     * no ClientSubscription — because PortalOrderController::store() has no
-     * Name.com driver. Real registration happens only once the invoice is
-     * paid, via the existing namecom branch in DocumentObserver.
+     * Standalone domain-registration order placed via create_order against
+     * a domain-only product (e.g. "Domain Registration .TZ" or "...COM"),
+     * for ANY registrar (FRED or Name.com). Mirrors DomainController::order()
+     * exactly — Domain (pending) + invoice (sent) with a single
+     * registration-price line, no ClientSubscription, no product-catalog
+     * price line (the product IS the domain) — because
+     * PortalOrderController::store() always adds both a product line and a
+     * domain line, which double-charges for a domain-only product, and has
+     * no Name.com driver at all. Real registration happens only once the
+     * invoice is paid, via the existing registrar-aware branch in
+     * DocumentObserver.
      */
-    private function createNameComDomainOrder(
+    private function createDomainOnlyOrder(
         Request $request,
         string $tenantId,
         User $mcpUser,
@@ -208,33 +237,39 @@ class McpInternalController extends Controller
             'auth_info'   => 'required_if:domain_mode,transfer|nullable|string|max:255',
         ]);
 
-        $action = $data['domain_mode'];
-        $years  = (int) ($data['years'] ?? 1);
+        $action     = $data['domain_mode'];
+        $years      = (int) ($data['years'] ?? 1);
+        $viaNameCom = $pricing->registrar === 'namecom';
 
         if (\App\Models\Domain::withoutGlobalScopes()->where('name', $domain)
             ->whereNotIn('status', ['cancelled', 'transferred_out'])->exists()) {
             return response()->json(['message' => "{$domain} already exists in our system."], 422);
         }
-        if ($action !== 'register') {
+        if ($viaNameCom && $action !== 'register') {
             return response()->json(['message' => "Transfers of .{$tld} (Name.com) are not supported via create_order — use the Domains page."], 422);
         }
         if ($years < $pricing->years_min || $years > $pricing->years_max) {
             return response()->json(['message' => "Registration period must be between {$pricing->years_min} and {$pricing->years_max} years."], 422);
         }
 
-        try {
-            $check = app(\App\Services\Registrar\DomainRegistrarManager::class)->checkFor($tenantId, $domain, $pricing);
-            if (!$check['available']) {
-                return response()->json(['message' => "{$domain} is not available: " . ($check['reason'] ?? 'taken')], 422);
+        // Registration orders must be for available names (read-only EPP/Name.com
+        // check) — skipped for unmanaged FRED TLDs: no registrar driver exists to
+        // ask, staff confirms availability themselves before registering.
+        if ($action === 'register' && (!$pricing->is_unmanaged || $viaNameCom)) {
+            try {
+                $check = app(\App\Services\Registrar\DomainRegistrarManager::class)->checkFor($tenantId, $domain, $pricing);
+                if (!$check['available']) {
+                    return response()->json(['message' => "{$domain} is not available: " . ($check['reason'] ?? 'taken')], 422);
+                }
+            } catch (\App\Exceptions\RegistrarApiException $e) {
+                return response()->json(['message' => 'Registry check failed: ' . $e->getMessage()], 422);
             }
-        } catch (\App\Exceptions\RegistrarApiException $e) {
-            return response()->json(['message' => 'Registry check failed: ' . $e->getMessage()], 422);
         }
 
-        $unitPrice = (float) $pricing->register_price;
+        $unitPrice = (float) ($action === 'register' ? $pricing->register_price : $pricing->transfer_price);
         $total     = round($unitPrice * $years, 2);
 
-        [$domainModel, $document] = \Illuminate\Support\Facades\DB::transaction(function () use ($data, $domain, $tenantId, $total, $unitPrice, $pricing, $years, $mcpUser) {
+        [$domainModel, $document] = \Illuminate\Support\Facades\DB::transaction(function () use ($data, $domain, $tenantId, $total, $unitPrice, $pricing, $years, $action, $viaNameCom, $mcpUser) {
             $document = \App\Models\Document::withoutGlobalScopes()->create([
                 'tenant_id'       => $tenantId,
                 'client_id'       => $data['client_id'],
@@ -247,13 +282,13 @@ class McpInternalController extends Controller
                 'tax_amount'      => 0,
                 'total'           => $total,
                 'status'          => 'sent',
-                'notes'           => "Domain register: {$domain} ({$years} year(s)) — via MCP",
+                'notes'           => 'Domain ' . $action . ": {$domain} ({$years} year(s)) — via MCP",
                 'created_by'      => $mcpUser->id,
             ]);
 
             $document->items()->create([
                 'item_type'   => 'service',
-                'description' => "Register domain {$domain} — {$years} year(s)",
+                'description' => ucfirst($action) . " domain {$domain} — {$years} year(s)",
                 'quantity'    => $years,
                 'price'       => $unitPrice,
                 'tax_percent' => 0,
@@ -264,19 +299,17 @@ class McpInternalController extends Controller
             $domainModel = \App\Models\Domain::reviveOrCreate([
                 'tenant_id'            => $tenantId,
                 'client_id'            => $data['client_id'],
-                'registrar_account_id' => null,
+                'registrar_account_id' => $viaNameCom ? null : app(\App\Services\Registrar\DomainRegistrarManager::class)->accountFor($tenantId)->id,
                 'name'                 => $domain,
                 'status'               => 'pending',
                 'auto_renew'           => false,
                 'epp_auth_info'        => $data['auth_info'] ?? null,
                 'meta'                 => [
-                    'pending_action'    => 'register',
+                    'pending_action'    => $action,
                     'pending_years'     => $years,
                     'order_document_id' => $document->id,
                     'unmanaged'         => $pricing->is_unmanaged,
-                    'registrar'         => 'namecom',
-                    'namecom_years'     => $years,
-                ],
+                ] + ($viaNameCom ? ['registrar' => 'namecom', 'namecom_years' => $years] : []),
             ]);
 
             return [$domainModel, $document];
@@ -291,10 +324,16 @@ class McpInternalController extends Controller
             report($e);
         }
 
-        Log::info('MCP create_order (namecom domain)', [
-            'domain' => $domain, 'tld' => $tld, 'years' => $years,
+        Log::info('MCP create_order (domain-only)', [
+            'domain' => $domain, 'tld' => $tld, 'registrar' => $pricing->registrar, 'action' => $action, 'years' => $years,
             'document_id' => $document->id, 'document_number' => $document->document_number,
         ]);
+
+        $message = $viaNameCom
+            ? "Order created — invoice {$document->document_number}. Once paid, {$domain} enters the Name.com registration queue on the Domains page."
+            : ($pricing->is_unmanaged
+                ? "Order created — invoice {$document->document_number}. No registrar integration for .{$tld}: once paid, {$action} it yourself at your registrar, then mark it registered on the Domains page."
+                : "Order created — invoice {$document->document_number}. The domain will be {$action}ed at the registry once the invoice is paid.");
 
         return $this->withInvoiceLinks([
             'data' => [
@@ -303,7 +342,7 @@ class McpInternalController extends Controller
                 'document_number' => $document->document_number,
                 'total'           => (float) $document->total,
             ],
-            'message' => "Order created — invoice {$document->document_number}. Once paid, {$domain} enters the Name.com registration queue on the Domains page.",
+            'message' => $message,
         ], 201);
     }
 
