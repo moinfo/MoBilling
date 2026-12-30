@@ -422,6 +422,17 @@ class DocumentController extends Controller
         return $pdf->download("{$document->document_number}.pdf");
     }
 
+    /**
+     * Public, no-login links for this invoice (view_url = /pay/{id}, pdf_url
+     * = a 30-day signed PDF link) -- for staff to copy/share, e.g. over
+     * WhatsApp, without the recipient needing a MoBilling login. Same links
+     * McpInternalController::getInvoiceLinks() hands the MCP server.
+     */
+    public function publicLinks(Document $document)
+    {
+        return response()->json(['data' => \App\Services\InvoicePublicLinks::for($document)]);
+    }
+
     public function send(Request $request, Document $document)
     {
         $document->load('client');

@@ -144,6 +144,10 @@ export const convertDocument = (id: string, targetType: string) =>
 export const downloadPdf = (id: string) =>
   api.get(`/documents/${id}/pdf`, { responseType: 'blob' });
 
+/** Public, no-login links for this invoice (view page + signed PDF, valid 30 days) -- safe to paste into WhatsApp/email. */
+export const getPublicLinks = (id: string) =>
+  api.get<{ data: { view_url: string; pdf_url: string } }>(`/documents/${id}/public-links`);
+
 export const sendDocument = (id: string, send_email = true) =>
   api.post(`/documents/${id}/send`, { send_email });
 

@@ -186,25 +186,10 @@ class McpInternalController extends Controller
         return response()->json($payload, $status);
     }
 
-    /**
-     * Public, client-facing links for an invoice: view_url is the existing
-     * public /pay/{id} page (already unauthenticated, view/pay-only — no
-     * signature needed, nothing new). pdf_url is a 30-day Laravel-signed link
-     * to the new public PDF route — signed because, unlike /pay/{id}, there
-     * was previously no public PDF route at all; the signature makes it
-     * tamper-proof and time-limited from day one. Minted fresh on every call,
-     * so callers always get a non-expired link.
-     */
+    /** @see \App\Services\InvoicePublicLinks -- shared with DocumentController::publicLinks() for the staff UI. */
     private function publicInvoiceLinks(\App\Models\Document $document): array
     {
-        $tenant = $document->tenant ?? \App\Models\Tenant::withoutGlobalScopes()->find($document->tenant_id);
-
-        return [
-            'view_url' => $tenant->portalUrl("/pay/{$document->id}"),
-            'pdf_url' => \Illuminate\Support\Facades\URL::temporarySignedRoute(
-                'invoices.public-pdf', now()->addDays(30), ['document' => $document->id]
-            ),
-        ];
+        return \App\Services\InvoicePublicLinks::for($document);
     }
 
     /**

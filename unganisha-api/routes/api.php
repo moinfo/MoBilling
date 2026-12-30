@@ -388,6 +388,7 @@ Route::middleware(['auth:sanctum', 'idle.timeout', 'tenant'])->group(function ()
     Route::middleware('permission:documents.read')->get('/documents', [DocumentController::class, 'index']);
     Route::middleware('permission:documents.read')->get('/documents-stats', [DocumentController::class, 'stats']);
     Route::middleware('permission:documents.read')->get('/documents/{document}', [DocumentController::class, 'show']);
+    Route::middleware('permission:documents.read')->get('/documents/{document}/public-links', [DocumentController::class, 'publicLinks']);
     Route::middleware('permission:documents.create')->post('/documents', [DocumentController::class, 'store']);
     Route::middleware('permission:documents.update')->put('/documents/{document}', [DocumentController::class, 'update']);
     Route::middleware('permission:documents.delete')->delete('/documents/{document}', [DocumentController::class, 'destroy']);
