@@ -268,7 +268,7 @@ export const getDomainActivityLog = (params?: { date_from?: string; date_to?: st
 export const orderDomain = (data: {
   name: string; client_id: string; years: number;
   action: 'register' | 'transfer'; auth_info?: string;
-}) => api.post('/domains/order', data);
+}) => api.post<{ data: unknown; document: { id: string; document_number: string; total: number }; message: string }>('/domains/order', data);
 
 export const addExistingDomain = (data: {
   name: string; client_id: string; registrar: 'tznic' | 'external';
