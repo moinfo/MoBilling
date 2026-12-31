@@ -58,13 +58,22 @@ class PaymentReceiptNotification extends Notification implements ShouldQueue
         ];
     }
 
+    private function installmentLabel(): ?string
+    {
+        $this->payment->loadMissing('installment');
+
+        return $this->payment->installment?->label;
+    }
+
     public function toSms($notifiable): ?string
     {
         $tenant = $this->document->tenant;
         $amount = $tenant->currency . ' ' . number_format($this->payment->amount, 2);
         $paid = $this->document->status === 'paid';
+        $installmentLabel = $this->installmentLabel();
 
-        return "Payment received: {$amount} for invoice {$this->document->document_number}."
+        return "Payment received: {$amount} for invoice {$this->document->document_number}"
+            . ($installmentLabel ? " ({$installmentLabel})" : '') . '.'
             . ($paid ? ' Invoice fully PAID.' : ' Balance: ' . $tenant->currency . ' ' . number_format($this->document->balance_due, 2) . '.')
             . " Asante! — {$tenant->name}";
     }
@@ -74,6 +83,7 @@ class PaymentReceiptNotification extends Notification implements ShouldQueue
         $tenant = $this->document->tenant;
         $amount = $tenant->currency . ' ' . number_format($this->payment->amount, 2);
         $paid = $this->document->status === 'paid';
+        $installmentLabel = $this->installmentLabel();
         $statusLine = $paid
             ? 'Your invoice is now fully PAID.'
             : 'Remaining balance: ' . $tenant->currency . ' ' . number_format($this->document->balance_due, 2);
@@ -82,7 +92,8 @@ class PaymentReceiptNotification extends Notification implements ShouldQueue
             'template' => 'payment_received_v1',
             'parameters' => [$this->document->document_number, $amount, $statusLine, $tenant->name],
             'language' => 'en',
-            'fallback' => "✅ Payment received: {$amount} for invoice {$this->document->document_number}. {$statusLine} — {$tenant->name}",
+            'fallback' => "✅ Payment received: {$amount}" . ($installmentLabel ? " ({$installmentLabel})" : '')
+                . " for invoice {$this->document->document_number}. {$statusLine} — {$tenant->name}",
         ];
     }
 
@@ -98,12 +109,15 @@ class PaymentReceiptNotification extends Notification implements ShouldQueue
         $pdf = app(PdfService::class)->generateReceipt($this->payment, $this->document);
         $pdfContent = $pdf->output();
 
-        $receiptNumber = 'RCT-' . $this->payment->payment_date->format('Ymd') . '-' . strtoupper(substr($this->payment->id, 0, 6));
+        $receiptNumber = $this->payment->receipt_number
+            ?? ('RCT-' . $this->payment->payment_date->format('Ymd') . '-' . strtoupper(substr($this->payment->id, 0, 6)));
+        $installmentLabel = $this->installmentLabel();
 
         $mail = (new MailMessage)
             ->subject(($isPaid ? 'Payment Confirmed (PAID)' : 'Payment Receipt') . " — {$this->document->document_number} — {$tenant->name}")
             ->greeting("Hello {$client->name},")
-            ->line("Thank you for your payment of **{$amount}** towards invoice **{$this->document->document_number}**.")
+            ->line("Thank you for your payment of **{$amount}**" . ($installmentLabel ? " ({$installmentLabel})" : '') . " towards invoice **{$this->document->document_number}**.")
+            ->line("Receipt number: **{$receiptNumber}**")
             ->line("Payment date: {$this->payment->payment_date->format('d M Y')}");
 
         if ($isPaid) {

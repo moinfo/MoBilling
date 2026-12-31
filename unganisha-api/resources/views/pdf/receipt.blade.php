@@ -24,6 +24,8 @@
         .amount-box .label { font-size: 12px; color: #666; text-transform: uppercase; margin-bottom: 5px; }
         .amount-box .amount { font-size: 28px; font-weight: bold; color: #16a34a; }
         .status-badge { display: inline-block; padding: 4px 12px; border-radius: 4px; font-size: 12px; font-weight: bold; color: white; background: #16a34a; }
+        .status-badge.partial { background: #d97706; }
+        .installment-label { font-size: 13px; color: #16a34a; font-weight: bold; margin: 2px 0; }
         .text-right { text-align: right; }
         .footer { margin-top: 40px; text-align: center; font-size: 10px; color: #999; border-top: 1px solid #eee; padding-top: 10px; }
     </style>
@@ -43,9 +45,14 @@
         </div>
         <div class="header-right">
             <h1>Payment Receipt</h1>
-            <p class="receipt-number">{{ $document->document_number }}</p>
+            <p class="receipt-number">{{ $payment->receipt_number ?? $document->document_number }}</p>
+            @if($installment)
+                <p class="installment-label">{{ $installment->label }}</p>
+            @elseif($document->allow_installments)
+                <p class="installment-label">Full Payment (100%)</p>
+            @endif
             <p>Receipt Date: {{ $payment->payment_date->format('d M Y') }}</p>
-            <p><span class="status-badge">PAID</span></p>
+            <p><span class="status-badge {{ $isFullyPaid ? '' : 'partial' }}">{{ $isFullyPaid ? 'PAID IN FULL' : 'PARTIAL PAYMENT' }}</span></p>
         </div>
     </div>
 
@@ -106,7 +113,12 @@
             </tr>
             <tr>
                 <td>Balance Due</td>
-                <td>{{ $tenant->currency }} {{ number_format($balanceDue, 2) }}</td>
+                <td>
+                    {{ $tenant->currency }} {{ number_format($balanceDue, 2) }}
+                    @if($remainingInstallment)
+                        &mdash; {{ $remainingInstallment->label }}
+                    @endif
+                </td>
             </tr>
             <tr>
                 <td>Payment Method</td>

@@ -13,7 +13,7 @@ class PdfService
 {
     public function generate(Document $document)
     {
-        $document->load(['items', 'client', 'tenant', 'payments' => fn ($q) => $q->orderBy('payment_date')]);
+        $document->load(['items', 'client', 'tenant', 'installments', 'payments' => fn ($q) => $q->orderBy('payment_date')]);
 
         $tenant = $document->tenant;
         $paymentMethods = $tenant->payment_methods ?? [];
@@ -24,6 +24,7 @@ class PdfService
             'client' => $document->client,
             'items' => $document->items,
             'payments' => $document->payments,
+            'installments' => $document->installments,
             'paymentMethods' => $paymentMethods,
         ])->setPaper('a4');
     }
@@ -31,9 +32,11 @@ class PdfService
     public function generateReceipt(PaymentIn $payment, Document $document)
     {
         $document->load('client', 'tenant');
+        $payment->loadMissing('installment');
 
         $totalPaid = $document->payments()->sum('amount');
         $balanceDue = $document->total - $totalPaid;
+        $remainingInstallment = $document->installments()->where('status', 'pending')->orderBy('sequence')->first();
 
         return Pdf::loadView('pdf.receipt', [
             'document' => $document,
@@ -42,6 +45,9 @@ class PdfService
             'client' => $document->client,
             'totalPaid' => $totalPaid,
             'balanceDue' => $balanceDue,
+            'isFullyPaid' => $balanceDue <= 0.01,
+            'installment' => $payment->installment,
+            'remainingInstallment' => $remainingInstallment,
         ])->setPaper('a4');
     }
 

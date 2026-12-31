@@ -17,7 +17,7 @@ class InvoicePaymentController extends Controller
      */
     public function show(string $documentId)
     {
-        $doc = Document::with(['client:id,name,email,phone', 'items', 'tenant:id,name,currency,logo_path,pesapal_enabled,bank_name,bank_account_name,bank_account_number,bank_branch,payment_instructions'])
+        $doc = Document::with(['client:id,name,email,phone', 'items', 'installments', 'tenant:id,name,currency,logo_path,pesapal_enabled,bank_name,bank_account_name,bank_account_number,bank_branch,payment_instructions'])
             ->findOrFail($documentId);
 
         if ($doc->type !== 'invoice') {
@@ -35,6 +35,15 @@ class InvoicePaymentController extends Controller
                 'balance_due' => (float) $doc->balance_due,
                 'status' => $doc->status,
                 'notes' => $doc->notes,
+                'allow_installments' => (bool) $doc->allow_installments,
+                'installments' => $doc->installments->map(fn ($i) => [
+                    'sequence' => $i->sequence,
+                    'label' => $i->label,
+                    'percent' => (float) $i->percent,
+                    'amount' => (float) $i->amount,
+                    'status' => $i->status,
+                    'paid_at' => $i->paid_at?->format('Y-m-d H:i:s'),
+                ]),
                 'items' => $doc->items->map(fn ($item) => [
                     'description' => $item->description,
                     'quantity' => $item->quantity,

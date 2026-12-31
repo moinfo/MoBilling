@@ -232,6 +232,35 @@
         </table>
     </div>
 
+    @if(!$isCreditNote && $document->allow_installments && isset($installments) && $installments->isNotEmpty())
+    <div class="payment-history">
+        <h3>Payment Plan</h3>
+        <table class="payment-history-table">
+            <thead>
+                <tr>
+                    <th>Installment</th>
+                    <th class="text-right">Amount</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($installments as $installment)
+                <tr>
+                    <td>{{ $installment->label }}</td>
+                    <td class="text-right">{{ $tenant->currency }} {{ number_format($installment->amount, 2) }}</td>
+                    <td>{{ $installment->status === 'paid' ? 'Paid' : 'Pending' }}</td>
+                </tr>
+                @endforeach
+                <tr>
+                    <td><strong>Total</strong></td>
+                    <td class="text-right"><strong>{{ $tenant->currency }} {{ number_format($installments->sum('amount'), 2) }}</strong></td>
+                    <td></td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+    @endif
+
     @if($document->notes)
     <div class="notes">
         <strong>Notes:</strong><br>

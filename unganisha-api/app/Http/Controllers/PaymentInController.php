@@ -9,7 +9,10 @@ use App\Models\Document;
 use App\Models\PaymentIn;
 use App\Models\RecurringInvoiceLog;
 use App\Notifications\PaymentReceiptNotification;
+use App\Services\DocumentStatusService;
+use App\Services\InstallmentService;
 use App\Services\PdfService;
+use App\Services\ReceiptNumberService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -57,21 +60,33 @@ class PaymentInController extends Controller
         // lockForUpdate serialises concurrent payments on the same invoice so
         // the running total can't be computed against stale data.
         $payment = DB::transaction(function () use ($request) {
+            $installmentId = null;
+            $tenantId = auth()->user()->tenant_id;
+            if ($request->document_id) {
+                $document = Document::whereKey($request->document_id)->lockForUpdate()->first();
+                if ($document) {
+                    $paidBefore = (float) $document->paid_amount;
+                    $installment = app(InstallmentService::class)->installmentForPayment(
+                        $document, $paidBefore, round($paidBefore + (float) $request->amount, 2)
+                    );
+                    $installmentId = $installment?->id;
+                }
+            }
+
             $payment = PaymentIn::create(array_merge($request->validated(), [
                 'received_by' => auth()->id(),
+                'invoice_installment_id' => $installmentId,
+                'receipt_number' => app(ReceiptNumberService::class)->generate($tenantId),
             ]));
 
             if ($request->document_id) {
                 $document = Document::whereKey($request->document_id)->lockForUpdate()->first();
                 if ($document) {
-                    // Net of any refunds (paid_amount = payments − refunds).
-                    $totalPaid = (float) $document->paid_amount;
-
-                    if ($totalPaid >= (float) $document->total) {
-                        $document->update(['status' => 'paid']);
+                    $status = app(DocumentStatusService::class)->deriveAfterPayment($document, (float) $document->paid_amount);
+                    $document->update(['status' => $status]);
+                    app(InstallmentService::class)->syncAfterPayment($document->fresh());
+                    if ($status === 'paid') {
                         $this->activateLinkedSubscriptions($document);
-                    } else {
-                        $document->update(['status' => 'partial']);
                     }
                 }
             }
@@ -119,10 +134,29 @@ class PaymentInController extends Controller
 
     public function downloadReceipt(PaymentIn $payments_in)
     {
-        $payments_in->load('document.client', 'document.items', 'document.tenant');
+        $payments_in->load('document.client', 'document.items', 'document.tenant', 'installment');
 
         $pdf = app(PdfService::class)->generateReceipt($payments_in, $payments_in->document);
-        $receiptNumber = 'RCT-' . $payments_in->payment_date->format('Ymd') . '-' . strtoupper(substr($payments_in->id, 0, 6));
+        $receiptNumber = $payments_in->receipt_number
+            ?? 'RCT-' . $payments_in->payment_date->format('Ymd') . '-' . strtoupper(substr($payments_in->id, 0, 6));
+
+        return $pdf->download("{$receiptNumber}.pdf");
+    }
+
+    /**
+     * Public: download a receipt PDF - reachable only via a Laravel-signed
+     * URL (middleware 'signed'), same reasoning as
+     * InvoicePaymentController::publicDownloadPdf. Minted by get_receipt_link.
+     */
+    public function publicDownloadReceipt(string $paymentId)
+    {
+        $payments_in = PaymentIn::withoutGlobalScopes()
+            ->with('document.client', 'document.items', 'document.tenant', 'installment')
+            ->findOrFail($paymentId);
+
+        $pdf = app(PdfService::class)->generateReceipt($payments_in, $payments_in->document);
+        $receiptNumber = $payments_in->receipt_number
+            ?? 'RCT-' . $payments_in->payment_date->format('Ymd') . '-' . strtoupper(substr($payments_in->id, 0, 6));
 
         return $pdf->download("{$receiptNumber}.pdf");
     }
@@ -146,16 +180,11 @@ class PaymentInController extends Controller
         $document = Document::whereKey($documentId)->lockForUpdate()->first();
         if (!$document) return;
 
-        // Net of any refunds (paid_amount = payments − refunds).
-        $totalPaid = (float) $document->paid_amount;
-
-        if ($totalPaid >= (float) $document->total) {
-            $document->update(['status' => 'paid']);
+        $status = app(DocumentStatusService::class)->deriveAfterPayment($document, (float) $document->paid_amount);
+        $document->update(['status' => $status]);
+        app(InstallmentService::class)->syncAfterPayment($document->fresh());
+        if ($status === 'paid') {
             $this->activateLinkedSubscriptions($document);
-        } elseif ($totalPaid > 0) {
-            $document->update(['status' => 'partial']);
-        } else {
-            $document->update(['status' => 'sent']);
         }
     }
 

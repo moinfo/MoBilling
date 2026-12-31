@@ -14,7 +14,7 @@ class PaymentIn extends Model
     protected $table = 'payments_in';
 
     protected $fillable = [
-        'tenant_id', 'client_id', 'document_id', 'amount', 'payment_date',
+        'tenant_id', 'client_id', 'document_id', 'invoice_installment_id', 'receipt_number', 'amount', 'payment_date',
         'payment_method', 'reference', 'notes', 'attachment_path', 'received_by', 'legacy_id',
     ];
 
@@ -36,5 +36,10 @@ class PaymentIn extends Model
     public function document()
     {
         return $this->belongsTo(Document::class);
+    }
+
+    public function installment()
+    {
+        return $this->belongsTo(InvoiceInstallment::class, 'invoice_installment_id');
     }
 }

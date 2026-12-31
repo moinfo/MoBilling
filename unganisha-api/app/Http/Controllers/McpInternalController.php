@@ -2147,6 +2147,173 @@ class McpInternalController extends Controller
         ]]);
     }
 
+    /** Reject paid/cancelled invoices; unlike findEditableInvoice, an invoice can
+     *  already have payments (e.g. already partial) and still get/keep a plan. */
+    private function findInstallmentableInvoice(Request $request, string $tenantId): \App\Models\Document
+    {
+        $query = \App\Models\Document::withoutGlobalScopes()->where('tenant_id', $tenantId)->where('type', 'invoice');
+        $doc = $request->filled('invoice_id') ? $query->find($request->invoice_id)
+            : ($request->filled('invoice_no') ? $query->where('document_number', $request->invoice_no)->first() : null);
+        abort_unless($doc, 404, 'Invoice not found.');
+        abort_if(in_array($doc->status, ['paid', 'cancelled'], true), 422,
+            "Invoice status is '{$doc->status}' — an installment plan cannot be set on a paid or cancelled invoice.");
+
+        return $doc;
+    }
+
+    private const MCP_INVOICE_INSTALLMENTS_PREVIEW_TTL_MINUTES = 30;
+
+    /**
+     * Read-only: computes what the installment plan would be, without writing
+     * anything. Stashes it under a preview_id (30 min, one-time use) for
+     * set_invoice_installments to replay.
+     */
+    public function previewInvoiceInstallments(Request $request)
+    {
+        $this->assertKey($request);
+        $tenantId = config('services.mcp_internal.tenant_id');
+
+        $data = $request->validate([
+            'invoice_no'     => 'nullable|string',
+            'invoice_id'     => 'nullable|uuid',
+            'installments'   => 'required|array|min:2',
+            'installments.*' => 'numeric|min:0.01',
+            'unit'           => 'nullable|in:percent,amount',
+            'start_after'    => 'required|in:first_installment,full_payment',
+        ]);
+
+        $doc = $this->findInstallmentableInvoice($request, $tenantId);
+        $unit = $data['unit'] ?? 'percent';
+
+        try {
+            $service = app(\App\Services\InstallmentService::class);
+            $plan = $unit === 'amount'
+                ? $service->buildPlanFromAmounts((float) $doc->total, $data['installments'])
+                : $service->buildPlan((float) $doc->total, $data['installments']);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        $previewId = (string) \Illuminate\Support\Str::uuid();
+        \Illuminate\Support\Facades\Cache::put("invoice_installments_preview:{$previewId}", [
+            'tenant_id'   => $tenantId,
+            'document_id' => $doc->id,
+            'plan'        => $plan,
+            'start_after' => $data['start_after'],
+        ], now()->addMinutes(self::MCP_INVOICE_INSTALLMENTS_PREVIEW_TTL_MINUTES));
+
+        Log::info('MCP preview_invoice_installments', ['invoice_no' => $doc->document_number, 'plan' => $plan]);
+
+        return response()->json(['data' => [
+            'invoice_no'         => $doc->document_number,
+            'total'              => (float) $doc->total,
+            'installments'       => $plan,
+            'start_after'        => $data['start_after'],
+            'preview_id'         => $previewId,
+            'expires_in_minutes' => self::MCP_INVOICE_INSTALLMENTS_PREVIEW_TTL_MINUTES,
+        ]]);
+    }
+
+    /**
+     * Actually saves the previewed plan on the invoice. Does not notify the
+     * client (the spec is explicit: staff/Claude Duet decide when/how to tell
+     * them). Audits the change into the invoice's own notes, same convention
+     * as every other MCP write here.
+     */
+    public function setInvoiceInstallments(Request $request)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+        $tenantId = config('services.mcp_internal.tenant_id');
+
+        $data = $request->validate([
+            'preview_id'     => 'required|uuid',
+            'expected_total' => 'required|numeric|min:0',
+        ]);
+
+        $cacheKey = "invoice_installments_preview:{$data['preview_id']}";
+        $preview = \Illuminate\Support\Facades\Cache::get($cacheKey);
+        if (!$preview) {
+            return response()->json(['message' => 'Preview not found or expired (30 min) — call preview_invoice_installments again.'], 422);
+        }
+
+        $doc = \App\Models\Document::withoutGlobalScopes()->find($preview['document_id']);
+        abort_unless($doc && $doc->tenant_id === $tenantId, 404, 'Invoice not found.');
+        abort_if(in_array($doc->status, ['paid', 'cancelled'], true), 422,
+            "Invoice status is now '{$doc->status}' — call preview_invoice_installments again.");
+
+        if (abs((float) $doc->total - (float) $data['expected_total']) > 0.01) {
+            return response()->json([
+                'message' => 'The invoice total has changed since preview — nothing was written. Preview again.',
+                'total'   => (float) $doc->total,
+            ], 422);
+        }
+
+        // One-time use regardless of what happens next, same as every other MCP preview.
+        \Illuminate\Support\Facades\Cache::forget($cacheKey);
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($doc, $preview) {
+            app(\App\Services\InstallmentService::class)->applyPlan($doc, $preview['plan'], $preview['start_after']);
+
+            $labels = collect($preview['plan'])->map(fn ($p) => "{$p['label']}: " . number_format($p['amount'], 2))->implode(', ');
+            $auditLine = sprintf(
+                '[MCP installments %s] Plan set (%s), starts after %s, by Claude (MCP).',
+                now()->toDateTimeString(), $labels, str_replace('_', ' ', $preview['start_after']),
+            );
+            $doc->update(['notes' => trim(($doc->notes ? $doc->notes . "\n" : '') . $auditLine)]);
+        });
+
+        $doc->refresh();
+
+        Log::info('mcp_internal.set_invoice_installments', ['invoice_no' => $doc->document_number]);
+
+        return response()->json(['data' => [
+            'invoice_no'   => $doc->document_number,
+            'installments' => $doc->installments()->orderBy('sequence')->get(['sequence', 'label', 'percent', 'amount', 'status'])->values(),
+            'start_after'  => $doc->installment_start_after,
+        ]]);
+    }
+
+    /**
+     * Read-only: a public, signed, 30-day link to one payment's receipt PDF
+     * (there is no public HTML view for a receipt, only a PDF) — for Claude
+     * Duet to hand a customer their receipt without staff downloading and
+     * re-uploading it by hand.
+     */
+    public function getReceiptLinks(Request $request)
+    {
+        $this->assertKey($request);
+        $tenantId = config('services.mcp_internal.tenant_id');
+
+        $data = $request->validate([
+            'payment_id' => 'nullable|uuid',
+            'invoice_no' => 'nullable|string',
+            'sequence'   => 'nullable|integer|min:1',
+        ]);
+
+        if (!empty($data['payment_id'])) {
+            $payment = \App\Models\PaymentIn::withoutGlobalScopes()->where('tenant_id', $tenantId)->find($data['payment_id']);
+        } elseif (!empty($data['invoice_no'])) {
+            $doc = \App\Models\Document::withoutGlobalScopes()->where('tenant_id', $tenantId)
+                ->where('type', 'invoice')->where('document_number', $data['invoice_no'])->first();
+            abort_unless($doc, 404, 'Invoice not found.');
+            $payments = \App\Models\PaymentIn::withoutGlobalScopes()->where('document_id', $doc->id)->orderBy('payment_date')->get();
+            $payment = !empty($data['sequence'])
+                ? $payments->values()->get($data['sequence'] - 1)
+                : $payments->last();
+        } else {
+            return response()->json(['message' => 'Provide either payment_id, or invoice_no (optionally with sequence).'], 422);
+        }
+
+        abort_unless($payment, 404, 'Payment not found.');
+
+        return response()->json(['data' => \App\Services\ReceiptPublicLinks::for($payment) + [
+            'payment_id'      => $payment->id,
+            'receipt_number'  => $payment->receipt_number,
+            'document_number' => $payment->document?->document_number,
+        ]]);
+    }
+
     /**
      * Tenant-scoped Document lookup for the invoice-action tools below —
      * same ownership check getPaymentLink() already does, so a document_id

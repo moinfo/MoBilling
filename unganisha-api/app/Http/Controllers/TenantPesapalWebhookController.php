@@ -7,6 +7,9 @@ use App\Models\Document;
 use App\Models\PaymentIn;
 use App\Models\PesapalInvoicePayment;
 use App\Models\WifiVoucherPurchase;
+use App\Services\DocumentStatusService;
+use App\Services\InstallmentService;
+use App\Services\ReceiptNumberService;
 use App\Services\SubscriptionActivationService;
 use App\Services\TenantPesapalService;
 use Illuminate\Http\Request;
@@ -177,9 +180,13 @@ class TenantPesapalWebhookController extends Controller
         }
 
         // Create payment record
+        $paidBefore = round((float) $doc->total - $dueNow, 2);
+        $installment = app(InstallmentService::class)->installmentForPayment($doc, $paidBefore, round($paidBefore + $bookAmount, 2));
         $paymentIn = PaymentIn::create([
             'tenant_id' => $payment->tenant_id,
             'document_id' => $payment->document_id,
+            'invoice_installment_id' => $installment?->id,
+            'receipt_number' => app(ReceiptNumberService::class)->generate($payment->tenant_id),
             'amount' => $bookAmount,
             'payment_date' => now()->toDateString(),
             'payment_method' => 'pesapal',
@@ -189,18 +196,17 @@ class TenantPesapalWebhookController extends Controller
 
         // Update invoice status
         $doc->refresh();
-        $balance = (float) $doc->balance_due;
+        $status = app(DocumentStatusService::class)->deriveAfterPayment($doc, (float) $doc->paid_amount);
+        $doc->update(['status' => $status]);
+        app(InstallmentService::class)->syncAfterPayment($doc->fresh());
 
-        if ($balance <= 0) {
-            $doc->update(['status' => 'paid']);
+        if ($status === 'paid') {
             // Manual payments (PaymentInController) and wallet credit
             // (CreditService) both flip a pending ClientSubscription to
             // active on payment — this was the one path that didn't, so an
             // order paid online via Pesapal stayed "pending" forever even
             // though hosting/domain provisioning (a separate trigger) ran fine.
             app(SubscriptionActivationService::class)->activateFor($doc);
-        } elseif ($balance < (float) $doc->total) {
-            $doc->update(['status' => 'partial']);
         }
 
         // Confirm the payment to the client (email / SMS / WhatsApp per tenant switches)

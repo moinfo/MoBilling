@@ -17,6 +17,7 @@ class Document extends Model
         'parent_id', 'date', 'due_date', 'subtotal', 'discount_amount',
         'tax_amount', 'total', 'notes', 'status', 'overdue_stage', 'created_by', 'legacy_id',
         'collection_reviewed_by', 'collection_reviewed_at', 'collection_review_notes',
+        'allow_installments', 'installment_start_after',
     ];
 
     protected $casts = [
@@ -27,6 +28,7 @@ class Document extends Model
         'tax_amount' => 'decimal:2',
         'total' => 'decimal:2',
         'collection_reviewed_at' => 'datetime',
+        'allow_installments' => 'boolean',
     ];
 
     protected static function booted(): void
@@ -66,6 +68,34 @@ class Document extends Model
     public function refunds()
     {
         return $this->hasMany(Refund::class);
+    }
+
+    public function installments()
+    {
+        return $this->hasMany(InvoiceInstallment::class)->orderBy('sequence');
+    }
+
+    /**
+     * Whether work/provisioning is authorized to start given this invoice's
+     * installment_start_after rule - informational only (there is no
+     * automated provisioning trigger for one-off project invoices like
+     * website/design work, unlike hosting/domain subscriptions, which are
+     * untouched and still gate on status === 'paid' via
+     * SubscriptionActivationService).
+     */
+    public function getWorkCanStartAttribute(): bool
+    {
+        if (!$this->allow_installments) {
+            return $this->status === 'paid';
+        }
+
+        if ($this->installment_start_after === 'first_installment') {
+            $first = $this->installments->sortBy('sequence')->first();
+
+            return (bool) $first && $first->status === 'paid';
+        }
+
+        return $this->status === 'paid';
     }
 
     public function followups()

@@ -160,6 +160,11 @@ Route::get('/pay/status/by-tracking', [InvoicePaymentController::class, 'statusB
 Route::get('/invoices/{document}/pdf', [InvoicePaymentController::class, 'publicDownloadPdf'])
     ->middleware('signed')->name('invoices.public-pdf');
 
+// Public receipt PDF -- same reasoning as the invoice PDF route above
+// (minted by McpInternalController::getReceiptLinks).
+Route::get('/payments-in/{payment}/public-receipt-pdf', [PaymentInController::class, 'publicDownloadReceipt'])
+    ->middleware('signed')->name('payments.public-receipt-pdf');
+
 // Public WiFi hotspot voucher checkout (walk-in buyer, no account, no auth)
 Route::get('/public/wifi/{router}', [\App\Http\Controllers\Public\WifiCheckoutController::class, 'show']);
 Route::post('/public/wifi/{router}/checkout', [\App\Http\Controllers\Public\WifiCheckoutController::class, 'checkout'])
@@ -1507,6 +1512,9 @@ Route::prefix('mcp-internal')->group(function () {
     Route::post('/clients/update', [McpInternalController::class, 'updateClient']);
     Route::post('/invoices/preview-add-item', [McpInternalController::class, 'previewInvoiceAddItem']);
     Route::post('/invoices/add-item', [McpInternalController::class, 'addInvoiceItem']);
+    Route::post('/invoices/preview-installments', [McpInternalController::class, 'previewInvoiceInstallments']);
+    Route::post('/invoices/set-installments', [McpInternalController::class, 'setInvoiceInstallments']);
+    Route::get('/receipts/links', [McpInternalController::class, 'getReceiptLinks']);
     Route::post('/whatsapp-history/import', [McpInternalController::class, 'importWhatsappHistory']);
     Route::get('/whatsapp-history/status', [McpInternalController::class, 'whatsappHistoryStatus']);
     Route::get('/whatsapp-call-queue', [McpInternalController::class, 'listWhatsappCallQueue']);

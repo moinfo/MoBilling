@@ -223,15 +223,21 @@ class OfflinePaymentService
                     $split = count($alloc) > 1;
                     $payments = [];
                     $summary = [];
+                    $installmentService = app(InstallmentService::class);
                     foreach ($alloc as [$d, $take, $bal]) {
                         $notes = trim(($in['notes'] ?? '') . ($split ? " [split from ref {$reference}]" : ''));
+                        $paidBefore = round((float) $d->total - $bal, 2);
+                        $installment = $installmentService->installmentForPayment($d, $paidBefore, round($paidBefore + $take, 2));
                         $payment = PaymentIn::withoutGlobalScopes()->create([
                             'tenant_id' => $tenantId, 'client_id' => $d->client_id, 'document_id' => $d->id,
+                            'invoice_installment_id' => $installment?->id,
+                            'receipt_number' => app(ReceiptNumberService::class)->generate($tenantId),
                             'amount' => $take, 'payment_date' => $date, 'payment_method' => $method,
                             'reference' => $reference, 'notes' => $notes ?: null, 'attachment_path' => $path,
                             'received_by' => $user->id,
                         ]);
                         $status = $this->recalc($d);
+                        $installmentService->syncAfterPayment($d->fresh());
                         $payments[] = $payment;
                         $summary[] = ['document_id' => $d->id, 'document_number' => $d->document_number, 'amount' => $take,
                             'balance_after' => round($bal - $take, 2), 'status' => $status, 'payment_id' => $payment->id];
@@ -297,8 +303,9 @@ class OfflinePaymentService
             $path = $p->attachment_path;
             $p->delete();
             if ($doc) {
-                $paid = $this->paidNet($doc);
-                $doc->update(['status' => $paid >= (float) $doc->total ? 'paid' : ($paid > 0 ? 'partial' : ($doc->due_date && $doc->due_date->lt(now()->startOfDay()) ? 'overdue' : 'sent'))]);
+                $status = app(DocumentStatusService::class)->deriveAfterPayment($doc, $this->paidNet($doc));
+                $doc->update(['status' => $status]);
+                app(InstallmentService::class)->syncAfterPayment($doc->fresh());
             }
             // keep the proof if a split sibling still uses it
             if ($path && !PaymentIn::withoutGlobalScopes()->where('attachment_path', $path)->exists()) {
@@ -315,18 +322,16 @@ class OfflinePaymentService
             - (float) \App\Models\Refund::withoutGlobalScopes()->where('document_id', $d->id)->sum('amount'), 2);
     }
 
-    /** Same rule as PaymentInController::store. */
+    /** Shared status rule - see DocumentStatusService. */
     private function recalc(Document $d): string
     {
-        if ($this->paidNet($d) >= (float) $d->total) {
-            $d->update(['status' => 'paid']);
+        $status = app(DocumentStatusService::class)->deriveAfterPayment($d, $this->paidNet($d));
+        $d->update(['status' => $status]);
+        if ($status === 'paid') {
             app(SubscriptionActivationService::class)->activateFor($d);
-
-            return 'paid';
         }
-        $d->update(['status' => 'partial']);
 
-        return 'partial';
+        return $status;
     }
 
     private function validateProof(UploadedFile $f): void
