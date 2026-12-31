@@ -538,6 +538,309 @@ class McpInternalController extends Controller
         ]);
     }
 
+    private const WA_TEMPLATE_RECIPIENT_LIMIT = 100;
+    private const WA_TEMPLATE_PREVIEW_TTL_MINUTES = 30;
+
+    private function whatsappAccountOrFail(): \App\Models\WhatsappAccount
+    {
+        $account = \App\Models\WhatsappAccount::where('phone_number_id', '1547708075328655')->first();
+        if (!$account) {
+            abort(422, 'WhatsApp account not configured.');
+        }
+
+        return $account;
+    }
+
+    /** One template's components reduced to header/body text + its {{n}} variable count. */
+    private function summarizeWhatsappTemplate(array $tpl): array
+    {
+        $header = null;
+        $body = null;
+        $bodyExample = null;
+        foreach ($tpl['components'] ?? [] as $c) {
+            if (($c['type'] ?? null) === 'HEADER' && ($c['format'] ?? null) === 'TEXT') {
+                $header = $c['text'] ?? null;
+            }
+            if (($c['type'] ?? null) === 'BODY') {
+                $body = $c['text'] ?? null;
+                $bodyExample = $c['example']['body_text'][0] ?? null;
+            }
+        }
+        preg_match_all('/\{\{(\d+)\}\}/', (string) $body, $m);
+        $variableCount = $m[1] ? max(array_map('intval', $m[1])) : 0;
+
+        return [
+            'name' => $tpl['name'] ?? null,
+            'language' => $tpl['language'] ?? null,
+            'category' => $tpl['category'] ?? null,
+            'status' => $tpl['status'] ?? null,
+            'header' => $header,
+            'body' => $body,
+            'variable_count' => $variableCount,
+            'example_values' => $bodyExample,
+        ];
+    }
+
+    /**
+     * Lists Meta-approved WhatsApp templates for our +255 689 011 111 WABA, so Claude can see
+     * what each one says (and how many {{n}} variables it needs) before proposing it.
+     */
+    public function listWhatsappTemplates(Request $request)
+    {
+        $this->assertKey($request);
+        $data = $request->validate(['status' => 'nullable|string|in:APPROVED,PENDING,REJECTED']);
+
+        $account = $this->whatsappAccountOrFail();
+        $ver = config('services.meta_whatsapp.graph_version');
+        $resp = \Illuminate\Support\Facades\Http::withToken($account->access_token)
+            ->get("https://graph.facebook.com/{$ver}/{$account->waba_id}/message_templates", [
+                'fields' => 'name,language,category,status,components',
+                'limit' => 100,
+            ]);
+
+        if (!$resp->successful()) {
+            return response()->json(['message' => $resp->json('error.message') ?? 'Could not reach Meta.'], 422);
+        }
+
+        $templates = collect($resp->json('data') ?? [])
+            ->when(!empty($data['status']), fn ($c) => $c->where('status', $data['status']))
+            ->map(fn ($t) => $this->summarizeWhatsappTemplate($t))
+            ->values();
+
+        return response()->json(['data' => $templates]);
+    }
+
+    /** Resolve a preview recipient to an existing contact (by id or phone) WITHOUT creating one -- preview is read-only. */
+    private function findWhatsappContactReadOnly(string $tenantId, ?string $contactId, ?string $phoneDigits): ?WhatsappContact
+    {
+        if ($contactId) {
+            return WhatsappContact::withoutGlobalScopes()->where('tenant_id', $tenantId)->find($contactId);
+        }
+        $last9 = \App\Support\PhoneNumber::last9($phoneDigits);
+
+        return WhatsappContact::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->get(['id', 'phone', 'name', 'client_id', 'followup_opt_out_at'])
+            ->first(fn ($c) => \App\Support\PhoneNumber::last9($c->phone) === $last9);
+    }
+
+    /** True if this contact received ANY template (this one or another) in the last 24h. */
+    private function whatsappMessagedTemplateRecently(string $contactId): bool
+    {
+        return \App\Models\WhatsappMessage::where('whatsapp_contact_id', $contactId)
+            ->where('direction', 'out')
+            ->where('msg_type', 'template')
+            ->where('wa_timestamp', '>=', now()->subHours(24))
+            ->exists();
+    }
+
+    /**
+     * Read-only: renders exactly what each recipient would see, flags anyone who should not
+     * receive it right now, and stashes the resolved recipient list under a preview_id (30 min)
+     * for send_whatsapp_template to replay. Never calls Meta's send endpoint.
+     */
+    public function previewWhatsappTemplate(Request $request)
+    {
+        $this->assertKey($request);
+        $tenantId = config('services.mcp_internal.tenant_id');
+
+        $data = $request->validate([
+            'template_name' => 'required|string|max:255',
+            'language' => 'required|string|max:10',
+            'contact_ids' => 'nullable|array',
+            'contact_ids.*' => 'uuid',
+            'phones' => 'nullable|array',
+            'phones.*' => 'string',
+            'variables' => 'nullable|array',
+            'variables.*' => 'string',
+        ]);
+
+        $contactIds = $data['contact_ids'] ?? [];
+        $phones = $data['phones'] ?? [];
+        if (empty($contactIds) && empty($phones)) {
+            return response()->json(['message' => 'Provide contact_ids or phones.'], 422);
+        }
+        if (count($contactIds) + count($phones) > self::WA_TEMPLATE_RECIPIENT_LIMIT) {
+            return response()->json(['message' => 'At most ' . self::WA_TEMPLATE_RECIPIENT_LIMIT . ' recipients per call.'], 422);
+        }
+
+        $account = $this->whatsappAccountOrFail();
+        $ver = config('services.meta_whatsapp.graph_version');
+        $tplResp = \Illuminate\Support\Facades\Http::withToken($account->access_token)
+            ->get("https://graph.facebook.com/{$ver}/{$account->waba_id}/message_templates", [
+                'name' => $data['template_name'],
+                'fields' => 'name,language,category,status,components',
+            ]);
+        $tpl = collect($tplResp->json('data') ?? [])->first(fn ($t) => ($t['language'] ?? null) === $data['language']);
+        if (!$tpl) {
+            return response()->json(['message' => "Template \"{$data['template_name']}\" ({$data['language']}) not found on this WABA."], 422);
+        }
+        if (($tpl['status'] ?? null) !== 'APPROVED') {
+            return response()->json(['message' => "Template is {$tpl['status']}, not APPROVED -- cannot be sent."], 422);
+        }
+        $summary = $this->summarizeWhatsappTemplate($tpl);
+        $variables = $data['variables'] ?? [];
+
+        $recipients = [];
+        foreach ($contactIds as $contactId) {
+            $contact = $this->findWhatsappContactReadOnly($tenantId, $contactId, null);
+            if (!$contact) {
+                $recipients[] = ['contact_id' => $contactId, 'phone' => null, 'name' => null, 'error' => 'Contact not found'];
+                continue;
+            }
+            $recipients[] = $this->renderWhatsappTemplateRecipient($contact, null, $variables, $summary);
+        }
+        foreach ($phones as $rawPhone) {
+            $phoneDigits = preg_replace('/\D+/', '', $rawPhone);
+            $contact = $this->findWhatsappContactReadOnly($tenantId, null, $phoneDigits);
+            $recipients[] = $this->renderWhatsappTemplateRecipient($contact, $phoneDigits, $variables, $summary);
+        }
+
+        $previewId = (string) \Illuminate\Support\Str::uuid();
+        \Illuminate\Support\Facades\Cache::put("wa_template_preview:{$previewId}", [
+            'tenant_id' => $tenantId,
+            'template_name' => $data['template_name'],
+            'language' => $data['language'],
+            'variables' => $variables,
+            'recipients' => $recipients,
+        ], now()->addMinutes(self::WA_TEMPLATE_PREVIEW_TTL_MINUTES));
+
+        return response()->json([
+            'preview_id' => $previewId,
+            'template_name' => $data['template_name'],
+            'language' => $data['language'],
+            'body' => $summary['body'],
+            'recipients' => $recipients,
+            'total' => count($recipients),
+            'expires_in_minutes' => self::WA_TEMPLATE_PREVIEW_TTL_MINUTES,
+        ]);
+    }
+
+    private function renderWhatsappTemplateRecipient(?WhatsappContact $contact, ?string $phoneDigits, array $variables, array $summary): array
+    {
+        $name = $contact?->name ?: 'Mteja';
+        $resolvedParams = array_map(fn ($v) => $v === '{jina}' ? $name : $v, $variables);
+
+        $text = $summary['body'] ?? '';
+        foreach ($resolvedParams as $i => $v) {
+            $text = str_replace('{{' . ($i + 1) . '}}', $v, $text);
+        }
+
+        $warnings = [];
+        if ($contact) {
+            if ($contact->followup_opt_out_at) {
+                $warnings[] = 'opted_out';
+            }
+            if ($this->whatsappMessagedTemplateRecently($contact->id)) {
+                $warnings[] = 'messaged_recently';
+            }
+            if ($contact->client_id && $summary['category'] === 'MARKETING') {
+                $warnings[] = 'paying_client_marketing';
+            }
+        }
+
+        return [
+            'contact_id' => $contact?->id,
+            'phone' => $contact->phone ?? $phoneDigits,
+            'name' => $contact?->name,
+            'text' => $text,
+            'resolved_params' => $resolvedParams,
+            'warnings' => $warnings,
+        ];
+    }
+
+    /**
+     * Actually sends the template to every non-skipped recipient of a preview, one request per
+     * second, at most once per preview_id (the cached preview is deleted after use).
+     */
+    public function sendWhatsappTemplate(Request $request)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+
+        $data = $request->validate([
+            'preview_id' => 'required|uuid',
+            'expected_count' => 'required|integer|min:1',
+        ]);
+
+        $cacheKey = "wa_template_preview:{$data['preview_id']}";
+        $preview = \Illuminate\Support\Facades\Cache::get($cacheKey);
+        if (!$preview) {
+            return response()->json(['message' => 'Preview not found or expired (30 min) -- call preview_whatsapp_template again.'], 422);
+        }
+        if (count($preview['recipients']) !== $data['expected_count']) {
+            return response()->json(['message' => 'expected_count does not match the preview -- call preview_whatsapp_template again before sending.'], 422);
+        }
+        \Illuminate\Support\Facades\Cache::forget($cacheKey);
+
+        $account = $this->whatsappAccountOrFail();
+        $linker = app(\App\Services\Whatsapp\WhatsappMessageLinker::class);
+        $cloud = app(\App\Services\Whatsapp\WhatsappCloudSender::class);
+
+        $sent = [];
+        $failed = [];
+        $skipped = [];
+        $first = true;
+
+        foreach ($preview['recipients'] as $r) {
+            if (!empty($r['error']) || empty($r['phone'])) {
+                $skipped[] = ['contact_id' => $r['contact_id'] ?? null, 'phone' => $r['phone'] ?? null, 'reason' => $r['error'] ?? 'no phone'];
+                continue;
+            }
+
+            $contact = $r['contact_id']
+                ? WhatsappContact::withoutGlobalScopes()->where('tenant_id', $preview['tenant_id'])->find($r['contact_id'])
+                : $this->findWhatsappContactReadOnly($preview['tenant_id'], null, $r['phone']);
+
+            if ($contact?->followup_opt_out_at) {
+                $skipped[] = ['contact_id' => $contact->id, 'phone' => $r['phone'], 'reason' => 'opted_out'];
+                continue;
+            }
+            if ($contact && $this->whatsappMessagedTemplateRecently($contact->id)) {
+                $skipped[] = ['contact_id' => $contact->id, 'phone' => $r['phone'], 'reason' => 'messaged_recently'];
+                continue;
+            }
+
+            if (!$contact) {
+                $contact = $linker->findOrCreateContact($account, $r['phone'], null, null);
+            }
+
+            if (!$first) {
+                sleep(1);
+            }
+            $first = false;
+
+            $result = $cloud->sendTemplate($account, $r['phone'], $preview['template_name'], $preview['language'], $r['resolved_params']);
+
+            if ($result['ok']) {
+                \App\Models\WhatsappMessage::create([
+                    'tenant_id' => $preview['tenant_id'],
+                    'account_id' => $account->id,
+                    'wa_message_id' => $result['wa_message_id'],
+                    'contact_phone' => $r['phone'],
+                    'whatsapp_contact_id' => $contact->id,
+                    'direction' => 'out',
+                    'source' => 'api',
+                    'msg_type' => 'template',
+                    'body' => $preview['template_name'],
+                    'is_history' => false,
+                    'wa_timestamp' => now(),
+                ]);
+                $sent[] = ['contact_id' => $contact->id, 'phone' => $r['phone'], 'wa_message_id' => $result['wa_message_id']];
+            } else {
+                $failed[] = ['contact_id' => $contact->id, 'phone' => $r['phone'], 'error' => $result['error']];
+            }
+        }
+
+        Log::info('mcp_internal.send_whatsapp_template', [
+            'template' => $preview['template_name'], 'language' => $preview['language'],
+            'sent' => count($sent), 'failed' => count($failed), 'skipped' => count($skipped),
+            'preview_id' => $data['preview_id'],
+        ]);
+
+        return response()->json(['sent' => $sent, 'failed' => $failed, 'skipped' => $skipped]);
+    }
+
     /**
      * One-time manual import of a customer's old WhatsApp Web chat, for numbers where
      * Meta's smb_app_data history sync isn't available (not onboarded via Embedded
