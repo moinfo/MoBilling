@@ -49,6 +49,16 @@ class DocumentResource extends JsonResource
             'balance_due' => $this->balance_due,
             'items' => DocumentItemResource::collection($this->whenLoaded('items')),
             'payments' => PaymentInResource::collection($this->whenLoaded('payments')),
+            'allow_installments' => (bool) $this->allow_installments,
+            'installment_start_after' => $this->installment_start_after,
+            'installments' => $this->whenLoaded('installments', fn () => $this->installments->map(fn ($i) => [
+                'sequence' => $i->sequence,
+                'label' => $i->label,
+                'percent' => $i->percent === null ? null : (float) $i->percent,
+                'amount' => (float) $i->amount,
+                'status' => $i->status,
+                'paid_at' => $i->paid_at?->toISOString(),
+            ])),
             'refunds' => $this->whenLoaded('refunds', fn () => $this->refunds->map(fn ($r) => [
                 'id'          => $r->id,
                 'amount'      => (float) $r->amount,

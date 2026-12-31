@@ -53,6 +53,7 @@ class DocumentController extends Controller
             // column (a limit() here would wrongly cap the WHOLE query's
             // rows, not per-document, since this isn't a latestOfMany()).
             'payments:id,document_id,amount,payment_date,payment_method,created_at',
+            'installments:id,document_id,sequence,label,percent,amount,status',
         ]);
 
         if ($request->has('type')) {
@@ -145,7 +146,7 @@ class DocumentController extends Controller
             $hostingByClient = $clientIds->isEmpty() ? collect() : \App\Models\ClientSubscription::query()
                 ->whereIn('client_id', $clientIds)
                 ->whereIn('status', ['active', 'suspended'])
-                ->whereHas('productService', fn ($q) => $q->whereIn('category', ['Web Hosting', 'Business E-mail']))
+                ->whereHas('productService', fn ($q) => $q->whereIn('category', \App\Http\Controllers\DomainController::HOSTING_CATEGORIES))
                 ->with('productService:id,name,category')
                 ->get(['id', 'client_id', 'label', 'expire_date', 'status', 'product_service_id'])
                 ->groupBy('client_id');
@@ -254,7 +255,7 @@ class DocumentController extends Controller
 
     public function show(Document $document)
     {
-        $document->load('items', 'client', 'payments', 'refunds', 'children', 'collectionReviewedBy', 'tenant');
+        $document->load('items', 'client', 'payments', 'installments', 'refunds', 'children', 'collectionReviewedBy', 'tenant');
 
         if ($document->type === 'invoice') {
             $document->hosting_provisioning = $this->hostingProvisioningFor($document);
@@ -317,63 +318,23 @@ class DocumentController extends Controller
         }
 
         return DB::transaction(function () use ($request, $document) {
-            $items = $request->items;
-            $subtotal = 0;
-            $discountTotal = 0;
-            $taxAmount = 0;
-
-            foreach ($items as &$item) {
-                $lineBase = $item['quantity'] * $item['price'];
-                $discountType = $item['discount_type'] ?? 'percent';
-                $discountValue = $item['discount_value'] ?? 0;
-                $lineDiscount = $discountType === 'flat'
-                    ? min($discountValue, $lineBase)
-                    : $lineBase * ($discountValue / 100);
-                $lineAfterDiscount = $lineBase - $lineDiscount;
-                $lineTax = $lineAfterDiscount * (($item['tax_percent'] ?? 0) / 100);
-                $item['discount_type'] = $discountType;
-                $item['discount_value'] = $discountValue;
-                $item['tax_amount'] = round($lineTax, 2);
-                $item['total'] = round($lineAfterDiscount + $lineTax, 2);
-                $subtotal += $lineBase;
-                $discountTotal += $lineDiscount;
-                $taxAmount += $lineTax;
-            }
-            unset($item);
-
-            $newTotal = round($subtotal - $discountTotal + $taxAmount, 2);
-
-            // Recompute status from payments so paid/partial/sent stays consistent
-            // after a totals-changing edit. Workflow states (draft, pending_approval,
-            // accepted, rejected) are preserved — only the financial group is rederived.
-            $paidAmount = (float) $document->payments()->sum('amount');
-            $newStatus = $document->status;
-            if (in_array($document->status, ['sent', 'overdue', 'partial', 'paid'], true)) {
-                if ($paidAmount > 0 && $paidAmount >= $newTotal) {
-                    $newStatus = 'paid';
-                } elseif ($paidAmount > 0) {
-                    $newStatus = 'partial';
-                } else {
-                    // No payments left on a financial-state doc: drop back to sent
-                    // (the overdue cron will re-flip it on next run if due_date warrants).
-                    $newStatus = 'sent';
-                }
-            }
+            $totals = app(\App\Services\DocumentTotalsService::class)->recalculate($request->items);
+            $newStatus = app(\App\Services\DocumentTotalsService::class)->statusAfterTotalsChange($document, $totals['total']);
 
             $document->update([
                 'client_id' => $request->client_id,
                 'date' => $request->date,
                 'due_date' => $request->due_date,
-                'subtotal' => round($subtotal, 2),
-                'discount_amount' => round($discountTotal, 2),
-                'tax_amount' => round($taxAmount, 2),
-                'total' => $newTotal,
+                'subtotal' => $totals['subtotal'],
+                'discount_amount' => $totals['discount_amount'],
+                'tax_amount' => $totals['tax_amount'],
+                'total' => $totals['total'],
                 'notes' => $request->notes,
                 'status' => $newStatus,
             ]);
 
             $document->items()->delete();
-            foreach ($items as $item) {
+            foreach ($totals['items'] as $item) {
                 $document->items()->create($item);
             }
 

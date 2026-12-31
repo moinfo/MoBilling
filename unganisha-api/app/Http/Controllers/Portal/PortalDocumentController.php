@@ -75,7 +75,7 @@ class PortalDocumentController extends Controller
             return response()->json(['message' => 'Not found'], 404);
         }
 
-        $document->load('items', 'payments', 'client', 'tenant');
+        $document->load('items', 'payments', 'installments', 'client', 'tenant');
         $client = $document->client;
         $tenant = $document->tenant;
         // never serialize the full relations — client.notes / tenant config are staff-only
