@@ -76,6 +76,200 @@ class McpInternalController extends Controller
         ]], 201);
     }
 
+    private function mcpClientResource(Client $c): array
+    {
+        return [
+            'id' => $c->id, 'name' => $c->name, 'company_name' => $c->company_name,
+            'first_name' => $c->first_name, 'last_name' => $c->last_name,
+            'email' => $c->email, 'phone' => $c->phone, 'address' => $c->address,
+            'city' => $c->city, 'country' => $c->country, 'tax_id' => $c->tax_id,
+            'invoices_count' => $c->documents()->where('type', 'invoice')->count(),
+            'services_count' => $c->subscriptions()->count(),
+        ];
+    }
+
+    public function getClient(Request $request)
+    {
+        $this->assertKey($request);
+        $tenantId = config('services.mcp_internal.tenant_id');
+        $data = $request->validate([
+            'client_id' => 'nullable|uuid',
+            'search'    => 'nullable|string|max:255',
+        ]);
+        if (empty($data['client_id']) && empty($data['search'])) {
+            return response()->json(['message' => 'Provide client_id or search.'], 422);
+        }
+
+        $client = !empty($data['client_id'])
+            ? Client::where('tenant_id', $tenantId)->find($data['client_id'])
+            : Client::where('tenant_id', $tenantId)->where(function ($q) use ($data) {
+                $needle = $data['search'];
+                $q->where('name', 'like', "%{$needle}%")
+                  ->orWhere('email', 'like', "%{$needle}%")
+                  ->orWhere('phone', 'like', "%{$needle}%");
+            })->first();
+
+        abort_unless($client, 404, 'Client not found.');
+
+        return response()->json(['data' => $this->mcpClientResource($client)]);
+    }
+
+    private const MCP_CLIENT_UPDATE_PREVIEW_TTL_MINUTES = 30;
+    private const MCP_CLIENT_UPDATABLE_FIELDS = [
+        'name', 'company_name', 'first_name', 'last_name', 'email', 'phone', 'address', 'city', 'country', 'tax_id',
+    ];
+
+    /**
+     * Read-only: diffs the given fields against the client's current values (a field that is
+     * null/absent/unchanged is simply skipped -- "every field is optional", not "clear it"),
+     * and flags a uniqueness conflict as a WARNING here (update_client enforces it for real).
+     */
+    public function previewClientUpdate(Request $request)
+    {
+        $this->assertKey($request);
+        $tenantId = config('services.mcp_internal.tenant_id');
+
+        $data = $request->validate([
+            'client_id'    => 'required|uuid',
+            'name'         => 'nullable|string|max:255',
+            'company_name' => 'nullable|string|max:255',
+            'first_name'   => 'nullable|string|max:255',
+            'last_name'    => 'nullable|string|max:255',
+            'email'        => 'nullable|email|max:255',
+            'phone'        => 'nullable|string|max:20',
+            'address'      => 'nullable|string|max:1000',
+            'city'         => 'nullable|string|max:255',
+            'country'      => 'nullable|string|size:2',
+            'tax_id'       => 'nullable|string|max:50',
+        ]);
+
+        $client = Client::where('tenant_id', $tenantId)->find($data['client_id']);
+        abort_unless($client, 404, 'Client not found.');
+
+        $warnings = [];
+        $changes = [];
+        $before = [];
+        $after = [];
+
+        foreach (self::MCP_CLIENT_UPDATABLE_FIELDS as $field) {
+            if (!$request->filled($field)) {
+                continue;
+            }
+            $new = $data[$field];
+            $old = $client->{$field};
+            if ((string) $old === (string) $new) {
+                continue;
+            }
+
+            if ($field === 'email') {
+                $conflict = Client::where('tenant_id', $tenantId)->where('id', '!=', $client->id)
+                    ->where('email', $new)->first();
+                if ($conflict) {
+                    $warnings[] = "email {$new} is already used by {$conflict->name} -- update_client will refuse this.";
+                }
+                if ($old) {
+                    $warnings[] = "Replacing an existing email ({$old}), not just adding one.";
+                }
+            }
+            if ($field === 'phone') {
+                $conflict = Client::where('tenant_id', $tenantId)->where('id', '!=', $client->id)
+                    ->where('phone', $new)->first();
+                if ($conflict) {
+                    $warnings[] = "phone {$new} is already used by {$conflict->name} -- update_client will refuse this.";
+                }
+                if ($old) {
+                    $warnings[] = "Replacing an existing phone ({$old}), not just adding one.";
+                }
+            }
+            if (in_array($field, ['name', 'company_name', 'first_name', 'last_name'], true)) {
+                $invoiceCount = $client->documents()->where('type', 'invoice')->count();
+                if ($invoiceCount > 0) {
+                    $warnings[] = "This client has {$invoiceCount} invoice(s) that will display the new {$field}.";
+                }
+            }
+
+            $changes[$field] = $new;
+            $before[$field] = $old;
+            $after[$field] = $new;
+        }
+
+        if (empty($changes)) {
+            return response()->json(['message' => 'No actual changes -- every given field already matches the client\'s current value.'], 422);
+        }
+
+        $previewId = (string) \Illuminate\Support\Str::uuid();
+        \Illuminate\Support\Facades\Cache::put("client_update_preview:{$previewId}", [
+            'tenant_id' => $tenantId,
+            'client_id' => $client->id,
+            'changes'   => $changes,
+            'before'    => $before,
+        ], now()->addMinutes(self::MCP_CLIENT_UPDATE_PREVIEW_TTL_MINUTES));
+
+        Log::info('MCP preview_client_update', ['client_id' => $client->id, 'fields' => array_keys($changes)]);
+
+        return response()->json(['data' => [
+            'client_id' => $client->id,
+            'before'    => $before,
+            'after'     => $after,
+            'preview_id' => $previewId,
+            'warnings'  => array_values(array_unique($warnings)),
+            'expires_in_minutes' => self::MCP_CLIENT_UPDATE_PREVIEW_TTL_MINUTES,
+        ]]);
+    }
+
+    public function updateClient(Request $request)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+        $tenantId = config('services.mcp_internal.tenant_id');
+
+        $data = $request->validate(['preview_id' => 'required|uuid']);
+        $cacheKey = "client_update_preview:{$data['preview_id']}";
+        $preview = \Illuminate\Support\Facades\Cache::get($cacheKey);
+        if (!$preview) {
+            return response()->json(['message' => 'Preview not found or expired (30 min) -- call preview_client_update again.'], 422);
+        }
+
+        $client = Client::where('tenant_id', $tenantId)->find($preview['client_id']);
+        abort_unless($client, 404, 'Client not found.');
+
+        // Nothing is written if the client's current values have moved since preview.
+        foreach ($preview['before'] as $field => $expectedOld) {
+            if ((string) $client->{$field} !== (string) $expectedOld) {
+                return response()->json(['message' => "This client's {$field} has changed since preview -- call preview_client_update again."], 422);
+            }
+        }
+
+        if (!empty($preview['changes']['email'])) {
+            $conflict = Client::where('tenant_id', $tenantId)->where('id', '!=', $client->id)
+                ->where('email', $preview['changes']['email'])->exists();
+            if ($conflict) {
+                return response()->json(['message' => 'That email is already used by another client -- nothing was written.'], 422);
+            }
+        }
+        if (!empty($preview['changes']['phone'])) {
+            $conflict = Client::where('tenant_id', $tenantId)->where('id', '!=', $client->id)
+                ->where('phone', $preview['changes']['phone'])->exists();
+            if ($conflict) {
+                return response()->json(['message' => 'That phone is already used by another client -- nothing was written.'], 422);
+            }
+        }
+
+        // One-time use regardless of outcome past this point.
+        \Illuminate\Support\Facades\Cache::forget($cacheKey);
+
+        $auditLine = sprintf(
+            '[MCP update %s] Changed %s by Claude (MCP).',
+            now()->toDateTimeString(),
+            collect($preview['changes'])->keys()->implode(', '),
+        );
+        $client->update($preview['changes'] + ['notes' => trim(($client->notes ? $client->notes . "\n" : '') . $auditLine)]);
+
+        Log::info('mcp_internal.update_client', ['client_id' => $client->id, 'fields' => array_keys($preview['changes'])]);
+
+        return response()->json(['data' => $this->mcpClientResource($client->fresh())]);
+    }
+
     /**
      * Simple order: product + client only (no addons/coupon/domain
      * register-transfer/admin-discount) — reuses the real order pipeline so
@@ -1687,6 +1881,269 @@ class McpInternalController extends Controller
             'total'      => (float) $doc->total,
             'balance'    => (float) $doc->total - (float) $doc->payments()->sum('amount'),
             'status'     => $doc->status,
+        ]]);
+    }
+
+    /** Same shape v_mcp_products (get_products) returns, so a just-created product matches it exactly. */
+    private function mcpProductResource(\App\Models\ProductService $p): array
+    {
+        return [
+            'id' => $p->id, 'name' => $p->name, 'code' => $p->code, 'type' => $p->type,
+            'price' => (float) $p->price, 'billing_cycle' => $p->billing_cycle, 'category' => $p->category,
+            'unit' => $p->unit, 'provisioning_type' => $p->provisioning_type, 'free_domain' => (bool) $p->free_domain,
+            'needs_domain' => $p->provisioning_type === 'whm_cpanel',
+        ];
+    }
+
+    /**
+     * Adds a non-provisioned product/service to the catalog (e.g. "Social Media Setup") --
+     * never whm_cpanel/linode/linode_vps, those need real server/plan wiring the admin UI
+     * handles. Idempotent by name: returns the existing active product instead of a duplicate.
+     */
+    public function createProduct(Request $request)
+    {
+        $this->assertKey($request);
+        $tenantId = config('services.mcp_internal.tenant_id');
+
+        $data = $request->validate([
+            'name'          => 'required|string|max:255',
+            'description'   => 'nullable|string|max:1000',
+            'price'         => 'required|numeric|min:0',
+            // Real enum (StoreProductServiceRequest) -- "half_yearly"/"yearly", not
+            // "semiannually"/"annually".
+            'billing_cycle' => 'nullable|in:once,monthly,quarterly,half_yearly,yearly',
+            'category'      => 'nullable|string|max:100',
+        ]);
+
+        $existing = \App\Models\ProductService::where('tenant_id', $tenantId)
+            ->where('is_active', true)->whereNull('deleted_at')
+            ->whereRaw('LOWER(name) = ?', [mb_strtolower($data['name'])])
+            ->first();
+        if ($existing) {
+            return response()->json(['data' => $this->mcpProductResource($existing), 'already_existed' => true]);
+        }
+
+        $product = \App\Models\ProductService::create([
+            'tenant_id'          => $tenantId,
+            'type'               => 'service',
+            'name'               => $data['name'],
+            'description'        => $data['description'] ?? null,
+            'price'              => $data['price'],
+            'billing_cycle'      => $data['billing_cycle'] ?? 'once',
+            // v_mcp_products (get_products) only lists rows with a non-null category.
+            'category'           => $data['category'] ?? 'General',
+            'provisioning_type'  => 'none',
+            'is_active'          => true,
+            'portal_visible'     => false,
+        ]);
+
+        Log::info('mcp_internal.create_product', ['product_id' => $product->id, 'name' => $product->name]);
+
+        return response()->json(['data' => $this->mcpProductResource($product), 'already_existed' => false]);
+    }
+
+    private const MCP_INVOICE_ITEM_PREVIEW_TTL_MINUTES = 30;
+
+    /**
+     * Read-only: renders what the invoice would look like with one more line, without
+     * writing anything. Stashes the resolved line + target invoice under a preview_id
+     * (30 min, one-time use) for add_invoice_item to replay.
+     */
+    public function previewInvoiceAddItem(Request $request)
+    {
+        $this->assertKey($request);
+        $tenantId = config('services.mcp_internal.tenant_id');
+
+        $data = $request->validate([
+            'invoice_no'          => 'nullable|string',
+            'invoice_id'          => 'nullable|uuid',
+            'product_service_id'  => ['nullable', 'uuid', Rule::exists('product_services', 'id')->where('tenant_id', $tenantId)->where('is_active', true)->whereNull('deleted_at')],
+            'description'         => 'nullable|string|max:500',
+            'price'               => 'nullable|numeric|min:0',
+            'quantity'            => 'nullable|integer|min:1',
+        ]);
+
+        $doc = $this->findEditableInvoice($request, $tenantId);
+
+        $product = !empty($data['product_service_id'])
+            ? \App\Models\ProductService::withoutGlobalScopes()->find($data['product_service_id'])
+            : null;
+        if (!$product && (empty($data['description']) || !isset($data['price']))) {
+            return response()->json(['message' => 'Provide product_service_id, or both description and price.'], 422);
+        }
+
+        $description = $data['description'] ?? $product->name;
+        $quantity = (int) ($data['quantity'] ?? 1);
+        $warnings = [];
+
+        if (isset($data['price'])) {
+            $price = (float) $data['price'];
+            if ($product && abs($price - (float) $product->price) > 0.01) {
+                $warnings[] = "price ({$price}) differs from {$product->name}'s catalog price (" . (float) $product->price . ').';
+            }
+        } else {
+            $price = (float) $product->price;
+        }
+
+        if ($product && $product->billing_cycle && $product->billing_cycle !== 'once') {
+            $warnings[] = "{$product->name} is a recurring ({$product->billing_cycle}) product being added to this one-time invoice -- its own subscription will still be created so the next renewal bills correctly.";
+        }
+
+        $existingItems = $this->invoiceItemsArray($doc);
+        if (collect($existingItems)->contains(fn ($i) => mb_strtolower($i['description']) === mb_strtolower($description))) {
+            $warnings[] = 'This invoice already has a line with the same description.';
+        }
+
+        $newItem = [
+            'product_service_id' => $product?->id,
+            'item_type'           => $product?->type ?? 'service',
+            'description'         => $description,
+            'quantity'            => $quantity,
+            'price'               => $price,
+            'discount_type'       => 'percent',
+            'discount_value'      => 0,
+            'tax_percent'         => $product?->tax_percent ?? 0,
+            'unit'                => $product?->unit,
+            'service_from'        => null,
+            'service_to'          => null,
+        ];
+
+        $newItems = [...$existingItems, $newItem];
+        $totals = app(\App\Services\DocumentTotalsService::class)->recalculate($newItems);
+
+        $previewId = (string) \Illuminate\Support\Str::uuid();
+        \Illuminate\Support\Facades\Cache::put("invoice_add_item_preview:{$previewId}", [
+            'tenant_id'   => $tenantId,
+            'document_id' => $doc->id,
+            'product_id'  => $product?->id,
+            'item'        => $newItem,
+        ], now()->addMinutes(self::MCP_INVOICE_ITEM_PREVIEW_TTL_MINUTES));
+
+        Log::info('MCP preview_invoice_add_item', ['invoice_no' => $doc->document_number, 'description' => $description]);
+
+        return response()->json(['data' => [
+            'invoice_no'      => $doc->document_number,
+            'items_before'    => $existingItems,
+            'items_after'     => $totals['items'],
+            'subtotal'        => $totals['subtotal'],
+            'discount_amount' => $totals['discount_amount'],
+            'tax_amount'      => $totals['tax_amount'],
+            'total'           => $totals['total'],
+            'balance'         => $totals['total'],
+            'preview_id'      => $previewId,
+            'warnings'        => $warnings,
+            'expires_in_minutes' => self::MCP_INVOICE_ITEM_PREVIEW_TTL_MINUTES,
+        ]]);
+    }
+
+    /**
+     * Actually adds the previewed line, recomputes the invoice the same way the admin
+     * "Edit Invoice" screen does (DocumentTotalsService), and -- only if the product is
+     * recurring -- creates its ClientSubscription (status pending, same expire_date math
+     * as a normal order) so the next renewal bills correctly once this invoice is paid.
+     */
+    public function addInvoiceItem(Request $request)
+    {
+        $this->assertKey($request);
+        $this->impersonate($request);
+        $tenantId = config('services.mcp_internal.tenant_id');
+
+        $data = $request->validate([
+            'preview_id'     => 'required|uuid',
+            'expected_total' => 'required|numeric|min:0',
+        ]);
+
+        $cacheKey = "invoice_add_item_preview:{$data['preview_id']}";
+        $preview = \Illuminate\Support\Facades\Cache::get($cacheKey);
+        if (!$preview) {
+            return response()->json(['message' => 'Preview not found or expired (30 min) -- call preview_invoice_add_item again.'], 422);
+        }
+
+        $doc = \App\Models\Document::withoutGlobalScopes()->find($preview['document_id']);
+        abort_unless($doc && $doc->tenant_id === $tenantId, 404, 'Invoice not found.');
+        abort_unless(in_array($doc->status, ['draft', 'sent', 'overdue'], true), 422,
+            "Invoice status is now '{$doc->status}' — call preview_invoice_add_item again.");
+        abort_if((float) $doc->payments()->sum('amount') > 0, 422,
+            'This invoice now has payment(s) recorded — call preview_invoice_add_item again.');
+
+        $existingItems = $this->invoiceItemsArray($doc);
+        $newItems = [...$existingItems, $preview['item']];
+        $totals = app(\App\Services\DocumentTotalsService::class)->recalculate($newItems);
+        $newIndex = count($existingItems);
+
+        if (abs($totals['total'] - (float) $data['expected_total']) > 0.01) {
+            return response()->json([
+                'message' => 'The total has changed since preview — nothing was written. Preview again.',
+                'total'   => $totals['total'],
+            ], 422);
+        }
+
+        // One-time use regardless of what happens next, same as the WhatsApp template preview.
+        \Illuminate\Support\Facades\Cache::forget($cacheKey);
+
+        $product = $preview['product_id'] ? \App\Models\ProductService::withoutGlobalScopes()->find($preview['product_id']) : null;
+        $totalsService = app(\App\Services\DocumentTotalsService::class);
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($doc, $totals, $newIndex, $preview, $product, $totalsService) {
+            $newStatus = $totalsService->statusAfterTotalsChange($doc, $totals['total']);
+            $auditLine = sprintf(
+                '[MCP add-item %s] Added "%s" (%s) by Claude (MCP).',
+                now()->toDateTimeString(), $totals['items'][$newIndex]['description'], number_format((float) $totals['items'][$newIndex]['price'], 2),
+            );
+            $doc->update([
+                'subtotal'        => $totals['subtotal'],
+                'discount_amount' => $totals['discount_amount'],
+                'tax_amount'      => $totals['tax_amount'],
+                'total'           => $totals['total'],
+                'status'          => $newStatus,
+                'notes'           => trim(($doc->notes ? $doc->notes . "\n" : '') . $auditLine),
+            ]);
+
+            $doc->items()->create(collect($totals['items'][$newIndex])->only([
+                'product_service_id', 'item_type', 'description', 'quantity', 'price',
+                'discount_type', 'discount_value', 'tax_percent', 'tax_amount', 'total', 'unit', 'service_from', 'service_to',
+            ])->all());
+
+            // Same expire_date rule PortalOrderController::store() uses for a new order --
+            // only for a genuinely recurring product, and only "pending" until this
+            // invoice is actually paid (mirrors how a normal order's subscription starts).
+            if ($product && $product->billing_cycle && $product->billing_cycle !== 'once') {
+                $start = now()->startOfDay();
+                $expire = match ($product->billing_cycle) {
+                    'monthly'     => $start->copy()->addMonth(),
+                    'quarterly'   => $start->copy()->addMonths(3),
+                    'half_yearly' => $start->copy()->addMonths(6),
+                    'yearly'      => $start->copy()->addYear(),
+                    default       => null,
+                };
+                \App\Models\ClientSubscription::create([
+                    'tenant_id'          => $doc->tenant_id,
+                    'client_id'          => $doc->client_id,
+                    'product_service_id' => $product->id,
+                    'quantity'           => 1,
+                    'start_date'         => $start,
+                    'expire_date'        => $expire,
+                    'status'             => 'pending',
+                    'metadata'           => ['added_via_mcp_invoice_item' => $doc->document_number],
+                ]);
+            }
+        });
+
+        $doc->refresh();
+
+        Log::info('mcp_internal.add_invoice_item', [
+            'invoice_no' => $doc->document_number, 'product_id' => $product?->id,
+            'description' => $totals['items'][$newIndex]['description'], 'total' => $totals['total'],
+        ]);
+
+        return response()->json(['data' => [
+            'invoice_no' => $doc->document_number,
+            'items'      => $doc->items()->orderBy('id')->get(['description', 'quantity', 'price', 'total'])->values(),
+            'subtotal'   => (float) $doc->subtotal,
+            'total'      => (float) $doc->total,
+            'balance'    => (float) $doc->total - (float) $doc->payments()->sum('amount'),
+            'status'     => $doc->status,
+            'view_url'   => $this->publicInvoiceLinks($doc)['view_url'] ?? null,
         ]]);
     }
 
