@@ -18,6 +18,9 @@ import dayjs from 'dayjs';
 export default function MyVerifications() {
   const queryClient = useQueryClient();
   const [submitting, setSubmitting] = useState<SystemVerification | null>(null);
+  // Which day the open modal is for -- a staff member who forgot yesterday
+  // can catch up on it once, alongside today's.
+  const [submittingFor, setSubmittingFor] = useState<'today' | 'yesterday'>('today');
 
   const { data, isLoading } = useQuery({
     queryKey: ['my-verifications'],
@@ -43,8 +46,10 @@ export default function MyVerifications() {
     : VERIFICATION_FIELD_DEFS.map((f) => f.key);
   const systems: SystemVerification[] = data?.data?.data || [];
   const today = dayjs().format('dddd, DD MMM YYYY');
+  const yesterdayStr = dayjs().subtract(1, 'day').format('YYYY-MM-DD');
   const pendingCount = systems.filter((s) => !s.todays_report).length;
   const issueCount = systems.filter((s) => s.todays_report?.status === 'issue').length;
+  const yesterdayMissedCount = systems.filter((s) => !s.yesterdays_report).length;
 
   const form = useForm({
     initialValues: {
@@ -68,13 +73,17 @@ export default function MyVerifications() {
   });
 
   const submitMutation = useMutation({
-    mutationFn: ({ id, values }: { id: string; values: typeof form.values }) => {
+    mutationFn: ({ id, values, forDate }: { id: string; values: typeof form.values; forDate: 'today' | 'yesterday' }) => {
       // Looked up by id (not the `requiredFields` closure above) so this
       // stays correct even if `submitting` has already changed by the time
       // the mutation actually runs.
       const sys = systems.find((s) => s.id === id);
       const fields = sys?.required_fields?.length ? sys.required_fields : VERIFICATION_FIELD_DEFS.map((f) => f.key);
-      const payload: SubmitReportPayload = { status: values.status, notes: values.notes || undefined };
+      const payload: SubmitReportPayload = {
+        status: values.status,
+        notes: values.notes || undefined,
+        report_date: forDate === 'yesterday' ? yesterdayStr : undefined,
+      };
       if (fields.includes('cash')) payload.cash = Number(values.cash);
       if (fields.includes('sales')) payload.sales = Number(values.sales);
       if (fields.includes('credit')) payload.credit = Number(values.credit);
@@ -105,8 +114,9 @@ export default function MyVerifications() {
     }),
   });
 
-  const openSubmit = (s: SystemVerification) => {
+  const openSubmit = (s: SystemVerification, forDate: 'today' | 'yesterday' = 'today') => {
     setSubmitting(s);
+    setSubmittingFor(forDate);
     form.setValues({
       status: 'ok', notes: '', cash: '', sales: '', credit: '', gain_loss: '',
       custom_values: Object.fromEntries(customFields.map((f) => [f.key, '' as number | ''])),
@@ -128,6 +138,11 @@ export default function MyVerifications() {
               {pendingCount} pending today
             </Badge>
           )}
+          {yesterdayMissedCount > 0 && (
+            <Badge color="grape" size="lg" variant="light" leftSection={<IconAlertTriangle size={12} />}>
+              {yesterdayMissedCount} missed yesterday
+            </Badge>
+          )}
           {issueCount > 0 && (
             <Badge color="red" size="lg" variant="light" leftSection={<IconAlertTriangle size={12} />}>
               {issueCount} reported issue
@@ -139,6 +154,11 @@ export default function MyVerifications() {
       {pendingCount > 0 && (
         <Alert color="yellow" icon={<IconClock size={16} />} title="Daily reports pending">
           Tafadhali kagua mifumo yako leo na uweke ripoti kabla ya saa mbili usiku.
+        </Alert>
+      )}
+      {yesterdayMissedCount > 0 && (
+        <Alert color="grape" icon={<IconAlertTriangle size={16} />} title="Jana haukuweka ripoti">
+          Umesahau kuweka ripoti ya jana kwa mfumo mmoja au zaidi — bado unaweza kuiweka sasa, chini ya kila mfumo husika.
         </Alert>
       )}
 
@@ -266,8 +286,14 @@ export default function MyVerifications() {
                         )}
                       </Box>
                     )}
+                    {!s.yesterdays_report && (
+                      <Group gap={6} mt="xs">
+                        <IconAlertTriangle size={14} color="var(--mantine-color-grape-6)" />
+                        <Text size="xs" c="grape.7">Hukuweka ripoti ya jana ({yesterdayStr})</Text>
+                      </Group>
+                    )}
                   </Box>
-                  <Box ta="right">
+                  <Stack gap="xs" align="flex-end">
                     {!done ? (
                       <Button color="blue" leftSection={<IconClipboardCheck size={16} />}
                         onClick={() => openSubmit(s)}>
@@ -278,7 +304,13 @@ export default function MyVerifications() {
                         Done
                       </Badge>
                     )}
-                  </Box>
+                    {!s.yesterdays_report && (
+                      <Button size="xs" variant="light" color="grape" leftSection={<IconClipboardCheck size={14} />}
+                        onClick={() => openSubmit(s, 'yesterday')}>
+                        Submit jana's report
+                      </Button>
+                    )}
+                  </Stack>
                 </Group>
               </Card>
             );
@@ -288,11 +320,13 @@ export default function MyVerifications() {
 
       {/* Submission modal */}
       <Modal opened={!!submitting} onClose={() => setSubmitting(null)}
-        title={`Daily Verification — ${submitting?.name || ''}`} size="md">
-        <form onSubmit={form.onSubmit((v) => { if (submitting) submitMutation.mutate({ id: submitting.id, values: v }); })}>
+        title={`Daily Verification — ${submitting?.name || ''}${submittingFor === 'yesterday' ? ' (Jana)' : ''}`} size="md">
+        <form onSubmit={form.onSubmit((v) => { if (submitting) submitMutation.mutate({ id: submitting.id, values: v, forDate: submittingFor }); })}>
           <Stack>
             <Text size="sm" c="dimmed">
-              Weka takwimu za kufungwa kwa mfumo leo (baada ya kukagua).
+              {submittingFor === 'yesterday'
+                ? `Weka takwimu za kufungwa kwa mfumo jana (${yesterdayStr}), ulizosahau.`
+                : 'Weka takwimu za kufungwa kwa mfumo leo (baada ya kukagua).'}
             </Text>
             <SimpleGrid cols={2} spacing="sm">
               {requiredFields.includes('cash') && (

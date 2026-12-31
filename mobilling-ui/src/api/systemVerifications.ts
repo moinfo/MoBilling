@@ -56,6 +56,9 @@ export interface SystemVerification {
   assigned_user_id: string | null;
   assigned_user?: { id: string; name: string };
   todays_report?: SystemVerificationTodayReport;
+  // Same shape as todays_report, for yesterday — present only on "mine" (My
+  // Verifications), so a missed check-in can still be caught up on, once.
+  yesterdays_report?: SystemVerificationTodayReport;
   created_at: string;
 }
 
@@ -93,6 +96,9 @@ export interface SystemVerificationReport {
 }
 
 export interface SubmitReportPayload {
+  // Omit for today; pass yesterday's date (YYYY-MM-DD) to catch up on a
+  // forgotten check-in -- the backend only accepts today or yesterday.
+  report_date?: string;
   status: 'ok' | 'issue';
   notes?: string;
   // Only fields this system's required_fields asks for are expected to be

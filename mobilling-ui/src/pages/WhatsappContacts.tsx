@@ -8,7 +8,7 @@ import {
   IconUserCheck, IconSearch, IconUsers, IconChartBar, IconSpeakerphone, IconPhone,
   IconUserPlus, IconUserCog, IconUserMinus, IconMessageCircle, IconCalendar,
   IconDownload, IconAddressBook, IconHistory, IconBan, IconRotateClockwise,
-  IconFileInvoice,
+  IconFileInvoice, IconScript,
 } from '@tabler/icons-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { DatePickerInput, DateInput } from '@mantine/dates';
@@ -29,6 +29,7 @@ import { CalendarDay } from '../api/dashboard';
 import WhatsappContactForm from '../components/WhatsApp/WhatsappContactForm';
 import ConvertToClientModal from '../components/WhatsApp/ConvertToClientModal';
 import CreateInvoiceModal from '../components/WhatsApp/CreateInvoiceModal';
+import CallScriptModal from '../components/WhatsApp/CallScriptModal';
 import CampaignForm from '../components/WhatsApp/CampaignForm';
 import CampaignPayersModal from '../components/WhatsApp/CampaignPayersModal';
 import FollowupDrawer from '../components/WhatsApp/FollowupDrawer';
@@ -59,6 +60,7 @@ export default function WhatsappContacts() {
   const [editContact, setEditContact] = useState<WhatsappContact | null>(null);
   const [convertContact, setConvertContact] = useState<WhatsappContact | null>(null);
   const [invoiceContact, setInvoiceContact] = useState<WhatsappContact | null>(null);
+  const [scriptContact, setScriptContact] = useState<WhatsappContact | null>(null);
   const [campaignFormOpened, setCampaignFormOpened] = useState(false);
   const [editCampaign, setEditCampaign] = useState<WhatsappCampaign | null>(null);
   const [followupContact, setFollowupContact] = useState<WhatsappContact | null>(null);
@@ -545,6 +547,13 @@ export default function WhatsappContacts() {
                             </Tooltip>
                           )}
                           {can('whatsapp_contacts.log') && (
+                            <Tooltip label="Call Script">
+                              <ActionIcon variant="light" color="violet" onClick={() => setScriptContact(c)}>
+                                <IconScript size={15} />
+                              </ActionIcon>
+                            </Tooltip>
+                          )}
+                          {can('whatsapp_contacts.log') && (
                             <Tooltip label="Log Call / Follow-up">
                               <ActionIcon variant="light" color="teal" onClick={() => setFollowupContact(c)}>
                                 <IconPhone size={15} />
@@ -946,6 +955,7 @@ export default function WhatsappContacts() {
       <WhatsappContactForm opened={formOpened} onClose={() => setFormOpened(false)} contact={editContact} />
       <ConvertToClientModal contact={convertContact} onClose={() => setConvertContact(null)} />
       <CreateInvoiceModal contact={invoiceContact} onClose={() => setInvoiceContact(null)} />
+      <CallScriptModal contact={scriptContact} onClose={() => setScriptContact(null)} />
       <CampaignForm opened={campaignFormOpened} onClose={() => setCampaignFormOpened(false)} campaign={editCampaign} />
       <CampaignPayersModal
         campaignId={payersCampaign?.id ?? null}
