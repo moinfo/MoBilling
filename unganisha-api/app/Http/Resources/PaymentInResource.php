@@ -18,6 +18,11 @@ class PaymentInResource extends JsonResource
             'payment_method' => $this->payment_method,
             'reference' => $this->reference,
             'notes' => $this->notes,
+            'receipt_number' => $this->receipt_number,
+            'installment' => $this->whenLoaded('installment', fn () => $this->installment ? [
+                'sequence' => $this->installment->sequence,
+                'label' => $this->installment->label,
+            ] : null),
             // Proofs recorded via Receive Payments live on the private disk (served by an authenticated endpoint).
             'attachment_url' => $this->attachment_path && !str_starts_with($this->attachment_path, 'payment-proofs/')
                 ? url('storage/' . $this->attachment_path)

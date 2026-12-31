@@ -20,7 +20,7 @@ class PaymentInController extends Controller
 {
     public function index(Request $request)
     {
-        $query = PaymentIn::with(['document.client', 'client', 'receiver']);
+        $query = PaymentIn::with(['document.client', 'client', 'receiver', 'installment']);
 
         if ($request->has('document_id')) {
             $query->where('document_id', $request->document_id);
@@ -108,7 +108,7 @@ class PaymentInController extends Controller
 
     public function show(PaymentIn $payments_in)
     {
-        return new PaymentInResource($payments_in->load('document'));
+        return new PaymentInResource($payments_in->load('document', 'installment'));
     }
 
     public function update(StorePaymentInRequest $request, PaymentIn $payments_in)
