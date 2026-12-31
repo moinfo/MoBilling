@@ -11,6 +11,15 @@ export interface InvoicePaymentInfo {
     balance_due: number;
     status: string;
     notes: string | null;
+    allow_installments: boolean;
+    installments: {
+      sequence: number;
+      label: string;
+      percent: number | null;
+      amount: number;
+      status: 'pending' | 'paid';
+      paid_at: string | null;
+    }[];
     items: { description: string; quantity: number; unit_price: number; amount: number }[];
     client: { name: string; email: string };
   };

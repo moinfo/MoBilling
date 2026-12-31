@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import {
   Stack, Paper, Title, Text, Group, Badge, Button, Grid, Table, Divider,
-  Alert, Center, Loader, ActionIcon, Accordion, Modal, Textarea,
+  Alert, Center, Loader, ActionIcon, Accordion, Modal, Textarea, Radio,
 } from '@mantine/core';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import { notifications } from '@mantine/notifications';
@@ -59,6 +59,7 @@ export default function PortalInvoiceView() {
   const [downloading, setDownloading] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
+  const [payChoice, setPayChoice] = useState('installment');
 
   const { data, isLoading } = useQuery({
     queryKey: ['portal-document', id],
@@ -89,10 +90,10 @@ export default function PortalInvoiceView() {
     ? STAMP.paid
     : STAMP[inv.status] ?? { label: String(inv.status).toUpperCase(), color: 'gray' };
 
-  const handlePay = async () => {
+  const handlePay = async (amount: number) => {
     setPaying(true);
     try {
-      const res = await portalCheckoutInvoice(inv.id);
+      const res = await portalCheckoutInvoice(inv.id, amount);
       if (res.data.redirect_url) window.location.href = res.data.redirect_url;
     } catch (e: any) {
       notifications.show({ message: e?.response?.data?.message ?? 'Payment initiation failed.', color: 'red' });
@@ -100,6 +101,19 @@ export default function PortalInvoiceView() {
       setPaying(false);
     }
   };
+
+  const payOptions = (() => {
+    if (!inv?.allow_installments) return [{ value: 'full', label: 'Pay full balance', amount: balance }];
+    const nextInstallment = (inv.installments ?? [])
+      .filter((i: any) => i.status === 'pending')
+      .sort((a: any, b: any) => a.sequence - b.sequence)[0];
+    const opts: { value: string; label: string; amount: number }[] = [];
+    if (nextInstallment && nextInstallment.amount < balance - 0.01) {
+      opts.push({ value: 'installment', label: `Pay ${nextInstallment.label}`, amount: nextInstallment.amount });
+    }
+    opts.push({ value: 'full', label: 'Pay remaining balance in full', amount: balance });
+    return opts;
+  })();
 
   const handleCredit = async () => {
     setApplyingCredit(true);
@@ -177,13 +191,29 @@ export default function PortalInvoiceView() {
         </Alert>
       )}
 
+      {isInvoice && balance > 0 && inv.allow_installments && payOptions.length > 1 && !inv.cancellation_requested && (
+        <Paper withBorder radius="md" p="md">
+          <Text size="sm" fw={700} mb="xs">How much would you like to pay?</Text>
+          <Radio.Group value={payChoice} onChange={setPayChoice}>
+            <Stack gap="xs">
+              {payOptions.map((o) => (
+                <Radio key={o.value} value={o.value} label={`${o.label} — ${fmt(o.amount)}`} />
+              ))}
+            </Stack>
+          </Radio.Group>
+        </Paper>
+      )}
+
       {/* Actions */}
       <Group gap="xs" wrap="wrap">
-        {isInvoice && balance > 0 && !inv.cancellation_requested && (
-          <Button color="green" leftSection={<IconCreditCard size={18} />} loading={paying} onClick={handlePay}>
-            Pay {fmt(balance)} Now
-          </Button>
-        )}
+        {isInvoice && balance > 0 && !inv.cancellation_requested && (() => {
+          const selected = payOptions.find((o) => o.value === payChoice) ?? payOptions[0];
+          return (
+            <Button color="green" leftSection={<IconCreditCard size={18} />} loading={paying} onClick={() => handlePay(selected.amount)}>
+              Pay {fmt(selected.amount)} Now
+            </Button>
+          );
+        })()}
         {isInvoice && balance > 0 && creditBalance > 0 && !inv.cancellation_requested && (
           <Button variant="light" color="teal" leftSection={<IconCash size={16} />} loading={applyingCredit} onClick={handleCredit}>
             Use Credit ({fmt(Math.min(creditBalance, balance))})

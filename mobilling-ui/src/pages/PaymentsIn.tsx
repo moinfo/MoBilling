@@ -318,10 +318,22 @@ export default function PaymentsIn() {
           <Stack>
             <Paper p="md" withBorder>
               <Stack gap="xs">
+                {viewPayment.receipt_number && (
+                  <Group justify="space-between">
+                    <Text size="sm" c="dimmed">Receipt No.</Text>
+                    <Text fw={600}>{viewPayment.receipt_number}</Text>
+                  </Group>
+                )}
                 <Group justify="space-between">
                   <Text size="sm" c="dimmed">Invoice</Text>
                   <Text fw={600}>{viewPayment.document?.document_number || '—'}</Text>
                 </Group>
+                {viewPayment.installment && (
+                  <Group justify="space-between">
+                    <Text size="sm" c="dimmed">Installment</Text>
+                    <Badge variant="light" color="yellow">{viewPayment.installment.label}</Badge>
+                  </Group>
+                )}
                 <Group justify="space-between">
                   <Text size="sm" c="dimmed">Client</Text>
                   <Text fw={500}>{viewPayment.document?.client?.name || viewPayment.client?.name || '—'}</Text>

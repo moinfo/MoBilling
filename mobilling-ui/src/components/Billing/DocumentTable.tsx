@@ -179,6 +179,14 @@ export default function DocumentTable({ documents, onView, onEdit, onDelete, onR
                       </Badge>
                     </Tooltip>
                   )}
+                  {doc.allow_installments && (doc.installments?.length ?? 0) > 0 && (() => {
+                    const paidCount = doc.installments!.filter((i) => i.status === 'paid').length;
+                    return (
+                      <Badge variant="light" color="yellow" size="sm">
+                        Installment {paidCount}/{doc.installments!.length} paid
+                      </Badge>
+                    );
+                  })()}
                 </Group>
               </Table.Td>
               {isInvoice && (

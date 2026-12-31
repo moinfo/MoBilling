@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Select, NumberInput, Textarea, Table, Button, Group, ActionIcon, Badge, Stack, Text, Combobox, TextInput, useCombobox } from '@mantine/core';
+import { Select, NumberInput, Textarea, Table, Button, Group, ActionIcon, Badge, Stack, Text, Combobox, TextInput, useCombobox, Switch, Radio, Paper } from '@mantine/core';
 import { DateInput } from '@mantine/dates';
 import { useForm } from '@mantine/form';
 import { IconPlus, IconTrash } from '@tabler/icons-react';
@@ -96,6 +96,9 @@ export default function DocumentForm({ clients, productServices, type, onSubmit,
       due_date: null as Date | null,
       notes: '',
       items: [{ ...emptyItem }],
+      allow_installments: false,
+      installment_percentages: [40, 60] as number[],
+      installment_start_after: 'full_payment' as 'first_installment' | 'full_payment',
     },
   });
 
@@ -248,6 +251,55 @@ export default function DocumentForm({ clients, productServices, type, onSubmit,
             <Text size="lg" fw={700}>Total: {formatCurrency(grandTotal)}</Text>
           </Stack>
         </Group>
+
+        {type === 'invoice' && (
+          <Paper withBorder p="md" radius="md">
+            <Switch
+              label="Allow installments"
+              description="Customer can pay this invoice in parts instead of all at once"
+              checked={form.values.allow_installments}
+              onChange={(e) => form.setFieldValue('allow_installments', e.currentTarget.checked)}
+              mb={form.values.allow_installments ? 'md' : 0}
+            />
+            {form.values.allow_installments && (
+              <Stack gap="sm">
+                <Group grow>
+                  <NumberInput
+                    label="1st installment (%)"
+                    min={0.01} max={99.99} decimalScale={2}
+                    value={form.values.installment_percentages[0]}
+                    onChange={(v) => form.setFieldValue('installment_percentages.0', Number(v) || 0)}
+                  />
+                  <NumberInput
+                    label="2nd installment (%)"
+                    min={0.01} max={99.99} decimalScale={2}
+                    value={form.values.installment_percentages[1]}
+                    onChange={(v) => form.setFieldValue('installment_percentages.1', Number(v) || 0)}
+                  />
+                </Group>
+                {Math.abs(form.values.installment_percentages.reduce((a: number, b: number) => a + b, 0) - 100) > 0.01 && (
+                  <Text size="xs" c="red">Percentages must add up to 100%.</Text>
+                )}
+                {grandTotal > 0 && Math.abs(form.values.installment_percentages.reduce((a: number, b: number) => a + b, 0) - 100) <= 0.01 && (
+                  <Text size="xs" c="dimmed">
+                    {formatCurrency(grandTotal * form.values.installment_percentages[0] / 100)} then{' '}
+                    {formatCurrency(grandTotal - grandTotal * form.values.installment_percentages[0] / 100)}
+                  </Text>
+                )}
+                <Radio.Group
+                  label="Work/provisioning starts after"
+                  value={form.values.installment_start_after}
+                  onChange={(v) => form.setFieldValue('installment_start_after', v as any)}
+                >
+                  <Group mt={4}>
+                    <Radio value="first_installment" label="1st installment is paid" />
+                    <Radio value="full_payment" label="Invoice is paid in full" />
+                  </Group>
+                </Radio.Group>
+              </Stack>
+            )}
+          </Paper>
+        )}
 
         <Textarea label="Notes" {...form.getInputProps('notes')} />
 

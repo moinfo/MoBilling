@@ -58,6 +58,9 @@ export interface Document {
   balance_due: number;
   items: DocumentItem[];
   payments?: Payment[];
+  allow_installments?: boolean;
+  installment_start_after?: 'first_installment' | 'full_payment';
+  installments?: Installment[];
   /** The client's own domains/hosting plans (invoices only) — lets the unpaid list show
    * whether a renewal is coming up without opening the Domains page separately. */
   domains?: { name: string; expires_at: string | null }[];
@@ -85,6 +88,15 @@ export interface Document {
   };
 }
 
+export interface Installment {
+  sequence: number;
+  label: string;
+  percent: number | null;
+  amount: number;
+  status: 'pending' | 'paid';
+  paid_at: string | null;
+}
+
 export interface HostingProvisioningStatus {
   domain: string;
   status: 'not_provisioned' | 'pending' | 'active' | 'suspended' | 'terminated' | 'failed';
@@ -104,6 +116,8 @@ export interface Payment {
   payment_method: string;
   reference: string | null;
   notes: string | null;
+  receipt_number?: string | null;
+  installment?: { sequence: number; label: string } | null;
   attachment_url: string | null;
   client?: { name: string; email: string } | null;
   received_by?: { id: string; name: string } | null;
@@ -117,6 +131,9 @@ export interface DocumentFormData {
   due_date: string | null;
   notes: string;
   items: DocumentItem[];
+  allow_installments?: boolean;
+  installment_percentages?: number[];
+  installment_start_after?: 'first_installment' | 'full_payment';
 }
 
 export const getDocuments = (params?: { type?: string; search?: string; page?: number; status?: string; per_page?: number; date_from?: string; date_to?: string; client_id?: string; followup?: 'overdue'; sort?: 'client' }) =>

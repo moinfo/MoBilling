@@ -1,7 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Box, Paper, Title, Text, Table, Group, Stack, Button, Image,
-  LoadingOverlay, Alert, ThemeIcon, Divider, rem, Badge, useMantineColorScheme,
+  LoadingOverlay, Alert, ThemeIcon, Divider, rem, Badge, Radio, useMantineColorScheme,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useParams, useSearchParams } from 'react-router-dom';
@@ -25,6 +25,7 @@ export default function PayInvoice() {
   const [paying, setPaying] = useState(false);
   const [paymentDone, setPaymentDone] = useState(false);
   const [error, setError] = useState('');
+  const [payChoice, setPayChoice] = useState('installment');
 
   const trackingId = searchParams.get('OrderTrackingId');
 
@@ -53,11 +54,11 @@ export default function PayInvoice() {
     return () => clearInterval(interval);
   }, [trackingId, id]);
 
-  const handlePay = async () => {
+  const handlePay = async (amount: number) => {
     if (!id) return;
     setPaying(true);
     try {
-      const res = await checkoutInvoice(id);
+      const res = await checkoutInvoice(id, amount);
       if (res.data.redirect_url) {
         window.location.href = res.data.redirect_url;
       }
@@ -82,6 +83,21 @@ export default function PayInvoice() {
   const { invoice, tenant } = data;
   const isPaid = invoice.status === 'paid' || invoice.balance_due <= 0;
   const isOverdue = invoice.due_date && new Date(invoice.due_date) < new Date() && !isPaid;
+
+  const payOptions = (() => {
+    if (!invoice.allow_installments) {
+      return [{ value: 'full', label: `Pay full balance`, amount: invoice.balance_due }];
+    }
+    const nextInstallment = invoice.installments
+      .filter((i) => i.status === 'pending')
+      .sort((a, b) => a.sequence - b.sequence)[0];
+    const opts: { value: string; label: string; amount: number }[] = [];
+    if (nextInstallment && nextInstallment.amount < invoice.balance_due - 0.01) {
+      opts.push({ value: 'installment', label: `Pay ${nextInstallment.label}`, amount: nextInstallment.amount });
+    }
+    opts.push({ value: 'full', label: 'Pay remaining balance in full', amount: invoice.balance_due });
+    return opts;
+  })();
 
   return (
     <Box
@@ -192,6 +208,25 @@ export default function PayInvoice() {
               </Table.Tbody>
             </Table>
 
+            {invoice.allow_installments && invoice.installments.length > 0 && (
+              <>
+                <Text fw={700} size="sm" tt="uppercase" c="dimmed" mb="xs" style={{ letterSpacing: 0.5 }}>
+                  Payment Plan
+                </Text>
+                <Stack gap={4} mb="md">
+                  {invoice.installments.map((i) => (
+                    <Group key={i.sequence} justify="space-between">
+                      <Group gap={6}>
+                        <Text size="sm">{i.label}</Text>
+                        {i.status === 'paid' && <Badge size="xs" color="green">Paid</Badge>}
+                      </Group>
+                      <Text size="sm" fw={500}>{fmt(i.amount, tenant.currency)}</Text>
+                    </Group>
+                  ))}
+                </Stack>
+              </>
+            )}
+
             <Divider mb="sm" />
 
             <Stack gap={6}>
@@ -223,21 +258,41 @@ export default function PayInvoice() {
               Payment Options
             </Text>
 
-            {tenant.pesapal_enabled && (
-              <Button
-                fullWidth
-                size="lg"
-                radius="md"
-                mb="md"
-                leftSection={<IconCreditCard size={20} />}
-                loading={paying}
-                onClick={handlePay}
-                variant="gradient"
-                gradient={{ from: 'blue', to: 'cyan', deg: 135 }}
-              >
-                Pay {fmt(invoice.balance_due, tenant.currency)} Online
-              </Button>
-            )}
+            {(() => {
+              const selected = payOptions.find((o) => o.value === payChoice) ?? payOptions[0];
+              return (
+                <>
+                  {payOptions.length > 1 && (
+                    <Radio.Group value={payChoice} onChange={setPayChoice} mb="md">
+                      <Stack gap="xs">
+                        {payOptions.map((o) => (
+                          <Radio
+                            key={o.value}
+                            value={o.value}
+                            label={`${o.label} — ${fmt(o.amount, tenant.currency)}`}
+                          />
+                        ))}
+                      </Stack>
+                    </Radio.Group>
+                  )}
+                  {tenant.pesapal_enabled && (
+                    <Button
+                      fullWidth
+                      size="lg"
+                      radius="md"
+                      mb="md"
+                      leftSection={<IconCreditCard size={20} />}
+                      loading={paying}
+                      onClick={() => handlePay(selected.amount)}
+                      variant="gradient"
+                      gradient={{ from: 'blue', to: 'cyan', deg: 135 }}
+                    >
+                      Pay {fmt(selected.amount, tenant.currency)} Online
+                    </Button>
+                  )}
+                </>
+              );
+            })()}
 
             {(tenant.bank_name || tenant.payment_instructions) && (
               <>
