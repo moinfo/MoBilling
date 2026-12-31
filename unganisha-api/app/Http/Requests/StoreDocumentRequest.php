@@ -32,6 +32,10 @@ class StoreDocumentRequest extends FormRequest
             'items.*.unit' => 'nullable|string|max:20',
             'items.*.service_from' => 'nullable|date',
             'items.*.service_to' => 'nullable|date',
+            'allow_installments' => 'nullable|boolean',
+            'installment_percentages' => 'nullable|array|min:2',
+            'installment_percentages.*' => 'numeric|min:0.01',
+            'installment_start_after' => 'nullable|in:first_installment,full_payment',
         ];
     }
 

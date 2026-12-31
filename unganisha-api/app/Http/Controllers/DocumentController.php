@@ -249,8 +249,28 @@ class DocumentController extends Controller
                 $document->items()->create($item);
             }
 
-            return new DocumentResource($document->load('items', 'client'));
+            $this->applyInstallmentsFromRequest($request, $document);
+
+            return new DocumentResource($document->load('items', 'client', 'installments'));
         });
+    }
+
+    /** Shared by store() and update() -- "Allow installments" on the Edit Invoice / New Order form. */
+    private function applyInstallmentsFromRequest(Request $request, Document $document): void
+    {
+        if ($document->type !== 'invoice' || !$request->boolean('allow_installments') || !$request->filled('installment_percentages')) {
+            return;
+        }
+
+        $service = app(\App\Services\InstallmentService::class);
+
+        try {
+            $plan = $service->buildPlan((float) $document->total, $request->input('installment_percentages'));
+        } catch (\InvalidArgumentException $e) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['installment_percentages' => $e->getMessage()]);
+        }
+
+        $service->applyPlan($document, $plan, $request->input('installment_start_after', 'full_payment'));
     }
 
     public function show(Document $document)
@@ -338,7 +358,9 @@ class DocumentController extends Controller
                 $document->items()->create($item);
             }
 
-            return new DocumentResource($document->load('items', 'client'));
+            $this->applyInstallmentsFromRequest($request, $document);
+
+            return new DocumentResource($document->load('items', 'client', 'installments'));
         });
     }
 
