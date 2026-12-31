@@ -51,6 +51,20 @@ class SystemVerificationResource extends JsonResource
                 'submitted_on_time' => $this->todaysReport->submitted_on_time,
                 'submitted_at' => $this->todaysReport->created_at,
             ]),
+            // Same shape, for yesterday — present only when the relation was asked for
+            // (the admin list doesn't need it) and yesterday actually has a report.
+            'yesterdays_report' => $this->when($this->relationLoaded('yesterdaysReport') && $this->yesterdaysReport, fn () => [
+                'id' => $this->yesterdaysReport->id,
+                'status' => $this->yesterdaysReport->status,
+                'notes' => $this->yesterdaysReport->notes,
+                'cash' => $this->yesterdaysReport->cash,
+                'sales' => $this->yesterdaysReport->sales,
+                'credit' => $this->yesterdaysReport->credit,
+                'gain_loss' => $this->yesterdaysReport->gain_loss,
+                'custom_values' => $this->yesterdaysReport->custom_values ?? [],
+                'submitted_on_time' => $this->yesterdaysReport->submitted_on_time,
+                'submitted_at' => $this->yesterdaysReport->created_at,
+            ]),
             'created_at' => $this->created_at,
         ];
     }

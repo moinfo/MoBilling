@@ -26,6 +26,8 @@ class StoreSystemVerificationReportRequest extends FormRequest
             . "|numeric|{$range}";
 
         $rules = [
+            // Controller enforces today-or-yesterday-only; this is just the shape check.
+            'report_date' => 'nullable|date_format:Y-m-d',
             'status' => 'required|in:ok,issue',
             // notes are required when reporting an issue — the whole point of
             // the workflow is that admin needs to know what's wrong.

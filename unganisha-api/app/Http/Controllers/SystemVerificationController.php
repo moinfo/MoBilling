@@ -85,7 +85,9 @@ class SystemVerificationController extends Controller
     {
         $userId = auth()->id();
 
-        $query = SystemVerification::with('todaysReport')
+        // Yesterday's too, so a staff member who forgot to check in gets one more
+        // chance to catch up instead of it silently disappearing after midnight.
+        $query = SystemVerification::with(['todaysReport', 'yesterdaysReport'])
             ->where('assigned_user_id', $userId)
             ->where('is_active', true);
 
@@ -133,11 +135,19 @@ class SystemVerificationController extends Controller
             ], 403);
         }
 
-        $today = today()->toDateString();
-        $existing = $system_verification->reports()->whereDate('report_date', $today)->first();
+        // Defaults to today; a staff member who forgot may also catch up on
+        // yesterday (and only yesterday — not an open-ended backlog).
+        $reportDate = $request->validated('report_date') ?? today()->toDateString();
+        if (!in_array($reportDate, [today()->toDateString(), today()->subDay()->toDateString()], true)) {
+            return response()->json(['message' => 'You can only submit today\'s or yesterday\'s report.'], 422);
+        }
+
+        $existing = $system_verification->reports()->whereDate('report_date', $reportDate)->first();
         if ($existing) {
             return response()->json([
-                'message' => "You've already submitted today's report for this system.",
+                'message' => $reportDate === today()->toDateString()
+                    ? "You've already submitted today's report for this system."
+                    : "You've already submitted yesterday's report for this system.",
                 'data' => new SystemVerificationReportResource($existing),
             ], 409);
         }
@@ -145,7 +155,7 @@ class SystemVerificationController extends Controller
         $report = SystemVerificationReport::create([
             'system_verification_id' => $system_verification->id,
             'user_id' => $userId,
-            'report_date' => $today,
+            'report_date' => $reportDate,
             'status' => $request->validated('status'),
             'notes' => $request->validated('notes'),
             'cash' => $request->validated('cash'),
@@ -153,7 +163,11 @@ class SystemVerificationController extends Controller
             'credit' => $request->validated('credit'),
             'gain_loss' => $request->validated('gain_loss'),
             'custom_values' => $request->validated('custom_values'),
-            'submitted_on_time' => $this->isWithinVerificationWindow($system_verification),
+            // A backfilled yesterday is never "on time" -- the window it was judged
+            // against is long closed, and claiming on-time would misrepresent it.
+            'submitted_on_time' => $reportDate === today()->toDateString()
+                ? $this->isWithinVerificationWindow($system_verification)
+                : false,
         ]);
 
         // If they reported an issue, notify every admin in the tenant.

@@ -79,4 +79,15 @@ class SystemVerification extends Model
         return $this->hasOne(SystemVerificationReport::class)
             ->whereDate('report_date', today());
     }
+
+    /**
+     * So "My Verifications" can also surface a check-in the assigned staff
+     * forgot to submit yesterday, not just today's — still only one extra
+     * day back, not an open-ended backlog.
+     */
+    public function yesterdaysReport()
+    {
+        return $this->hasOne(SystemVerificationReport::class)
+            ->whereDate('report_date', today()->subDay());
+    }
 }
